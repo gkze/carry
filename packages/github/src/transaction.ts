@@ -1,16 +1,22 @@
 /*
  * Atomic, leased ref transaction on GitHub: push objects to run-scoped staging
  * refs, move every ref with `beforeOid` leases in one `updateRefs` mutation,
- * read refs back to confirm, and delete staging refs either way.
+ * read refs back over Git to confirm, and delete staging refs either way.
+ *
+ * Reads and prefix listings go over Git rather than GraphQL because GitHub's
+ * GraphQL `ref` and `refs` fields only expose `refs/heads/`, `refs/tags/`, and
+ * `refs/pull/`; they return empty for custom namespaces such as
+ * `refs/carry/backups/`, whereas `updateRefs` and Git fetch handle all refs.
  */
-import { Effect, Exit, Option, Redacted, Schema } from "effect";
+import { Effect, Exit, Redacted, Schema } from "effect";
 
-import { Sha } from "@carry/domain/identifiers";
+import type { Sha } from "@carry/domain/identifiers";
 import { ForgeError, PromotionRejected } from "@carry/engine/errors";
 import { RefTransaction } from "@carry/engine/transaction";
 import type { RefChange } from "@carry/engine/transaction";
-import { push } from "@carry/git/refs";
+import { fetchPattern, fetchRef, push } from "@carry/git/refs";
 import { open, tokenCredential } from "@carry/git/repository";
+import type { Repository } from "@carry/git/repository";
 
 import { isForgeReplyError } from "./remote";
 import type { GitHubRepository } from "./remote";
@@ -52,8 +58,6 @@ export interface GitHubOptions {
   readonly token: Redacted.Redacted;
 }
 
-const Oid = Schema.Struct({ oid: Sha });
-
 const Reply = Schema.Struct({
   data: Schema.optionalKey(Schema.Unknown),
   errors: Schema.optionalKey(
@@ -66,13 +70,8 @@ const Reply = Schema.Struct({
   ),
 });
 
-const RefTarget = Schema.NullOr(Schema.Struct({ target: Oid }));
-
-const RefsData = Schema.Struct({
-  repository: Schema.Struct({
-    id: Schema.String,
-    refs: Schema.Array(RefTarget),
-  }),
+const RepositoryData = Schema.Struct({
+  repository: Schema.Struct({ id: Schema.String }),
 });
 
 const forgeFailure = (cause: unknown) =>
@@ -112,48 +111,21 @@ const graphql = (
     );
   });
 
-/**
- * The repository's node ID and each ref's current target. Refs are aliased
- * fields whose names are variables, so no ref name is spliced into the query.
- */
-const readRefs = (options: GitHubOptions, refs: readonly string[]) =>
+/** The repository's GraphQL node ID, required by `updateRefs`. */
+const repositoryId = (options: GitHubOptions) =>
   Effect.gen(function* () {
-    const names = refs.map((_, index) => `q${String(index)}`);
-    const parameters = names.map((name) => `, $${name}: String!`).join("");
-    const fields = names
-      .map((name) => `${name}: ref(qualifiedName: $${name}) { target { oid } }`)
-      .join(" ");
     const reply = yield* graphql(
       options,
-      `query($owner: String!, $name: String!${parameters}) ` +
-        `{ repository(owner: $owner, name: $name) { id ${fields} } }`,
-      {
-        name: options.target.name,
-        owner: options.target.owner,
-        ...Object.fromEntries(names.map((name, index) => [name, refs[index]])),
-      },
+      "query($owner: String!, $name: String!) " +
+        "{ repository(owner: $owner, name: $name) { id } }",
+      { name: options.target.name, owner: options.target.owner },
     );
     if (reply.errors !== undefined && reply.errors.length > 0)
       return yield* new ForgeError({ reason: errorsOf(reply) });
-    const repository = Schema.decodeUnknownOption(
-      Schema.Struct({
-        repository: Schema.Record(Schema.String, Schema.Unknown),
-      }),
-    )(reply.data);
-    const fieldsOf =
-      repository._tag === "Some" ? repository.value.repository : {};
-    const data = yield* Schema.decodeUnknownEffect(RefsData)({
-      repository: {
-        id: fieldsOf["id"],
-        refs: names.map((name) => fieldsOf[name]),
-      },
-    }).pipe(Effect.mapError(forgeFailure));
-    const values = new Map<string, Sha>();
-    for (const [index, ref] of refs.entries()) {
-      const target = data.repository.refs[index]?.target.oid;
-      if (target !== undefined) values.set(ref, target);
-    }
-    return { id: data.repository.id, values };
+    const data = yield* Schema.decodeUnknownEffect(RepositoryData)(
+      reply.data,
+    ).pipe(Effect.mapError(forgeFailure));
+    return data.repository.id;
   });
 
 const refUpdate = (name: string, afterOid: string, beforeOid: string) => ({
@@ -167,69 +139,29 @@ const MutationData = Schema.Struct({
   updateRefs: Schema.Struct({ clientMutationId: Schema.NullOr(Schema.String) }),
 });
 
-/** The most refs one page of a listing returns. */
-const pageSize = 100;
-
-const RefNode = Schema.Struct({ name: Schema.String, target: Oid });
-
-const PageInfo = Schema.Struct({
-  endCursor: Schema.NullOr(Schema.String),
-  hasNextPage: Schema.Boolean,
-});
-
-const RefPage = Schema.Struct({
-  repository: Schema.Struct({
-    refs: Schema.Struct({ nodes: Schema.Array(RefNode), pageInfo: PageInfo }),
-  }),
-});
-
-/** Every ref under `prefix`, such as `refs/carry/backups/`. */
-const listRefs = (options: GitHubOptions, prefix: string) =>
-  Effect.gen(function* () {
-    const values = new Map<string, Sha>();
-    let after: Option.Option<string> = Option.none();
-    for (;;) {
-      const reply: typeof Reply.Type = yield* graphql(
-        options,
-        "query($owner: String!, $name: String!, $prefix: String!, " +
-          "$first: Int!, $after: String) { repository(owner: $owner, " +
-          "name: $name) { refs(refPrefix: $prefix, first: $first, " +
-          "after: $after) { nodes { name target { oid } } " +
-          "pageInfo { endCursor hasNextPage } } } }",
-        {
-          ...(Option.isSome(after) ? { after: after.value } : {}),
-          first: pageSize,
-          name: options.target.name,
-          owner: options.target.owner,
-          prefix,
-        },
-      );
-      if (reply.errors !== undefined && reply.errors.length > 0)
-        return yield* new ForgeError({ reason: errorsOf(reply) });
-      const page: typeof RefPage.Type = yield* Schema.decodeUnknownEffect(
-        RefPage,
-      )(reply.data).pipe(Effect.mapError(forgeFailure));
-      for (const node of page.repository.refs.nodes)
-        values.set(`${prefix}${node.name}`, node.target.oid);
-      const { endCursor, hasNextPage } = page.repository.refs.pageInfo;
-      if (!hasNextPage) return values;
-      if (endCursor === null)
-        return yield* new ForgeError({
-          reason: `GitHub returned hasNextPage without endCursor for ${prefix}`,
-        });
-      after = Option.some(endCursor);
-    }
-  });
-
 export const github = (options: GitHubOptions) => {
   const { name, owner } = options.target;
   const serverUrl = options.serverUrl.replace(/\/+$/u, "");
   const remote = `${serverUrl}/${owner}/${name}.git`;
   const credential = tokenCredential(options.token);
+  const readFrom = (repository: Repository, refs: readonly string[]) =>
+    Effect.gen(function* () {
+      const values = new Map<string, Sha>();
+      for (const [index, ref] of refs.entries()) {
+        const value = yield* fetchRef(repository, {
+          credential,
+          into: `${options.staging}/read/${String(index)}`,
+          ref,
+          remote,
+        });
+        if (value !== undefined) values.set(ref, value);
+      }
+      return values;
+    });
   const apply = (changes: readonly RefChange[]) =>
     Effect.gen(function* () {
       if (changes.length === 0) return;
-      const { id } = yield* readRefs(options, []);
+      const id = yield* repositoryId(options);
       const staged = changes.flatMap((change, index) =>
         change.to === undefined
           ? []
@@ -276,13 +208,11 @@ export const github = (options: GitHubOptions) => {
       yield* mutation.pipe(
         Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : unstage)),
       );
-      const after = yield* readRefs(
-        options,
+      const after = yield* readFrom(
+        repository,
         changes.map(({ ref }) => ref),
       );
-      const unmoved = changes.filter(
-        ({ ref, to }) => after.values.get(ref) !== to,
-      );
+      const unmoved = changes.filter(({ ref, to }) => after.get(ref) !== to);
       if (unmoved.length > 0)
         return yield* new PromotionRejected({
           reason:
@@ -293,8 +223,20 @@ export const github = (options: GitHubOptions) => {
   return RefTransaction.of({
     apply,
     guarantee: "atomic",
-    list: (prefix) => listRefs(options, prefix),
+    list: (prefix) =>
+      open(options.repository).pipe(
+        Effect.flatMap((repository) =>
+          fetchPattern(repository, {
+            credential,
+            into: `${options.staging}/list/`,
+            prefix,
+            remote,
+          }),
+        ),
+      ),
     read: (refs) =>
-      readRefs(options, refs).pipe(Effect.map(({ values }) => values)),
+      open(options.repository).pipe(
+        Effect.flatMap((repository) => readFrom(repository, refs)),
+      ),
   });
 };
