@@ -30,8 +30,7 @@
     "./program": "./dist/program.js"
   },
   "publishConfig": {
-    "access": "public",
-    "provenance": true
+    "access": "public"
   },
   "scripts": {
     "build": "bun build src/cli.ts src/authoring.ts src/config.ts src/errors.ts src/files.ts src/github.ts src/models.ts src/program.ts --outdir dist --target bun --splitting --external effect --external '@effect/*' --external es-git --external diff --external '@earendil-works/*'"
