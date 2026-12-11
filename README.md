@@ -151,7 +151,7 @@ promote:
   needs: refresh
   steps:
     - uses: actions/checkout@<sha>
-      with: { persist-credentials: false }
+      with: { fetch-depth: 0, persist-credentials: false }
     - uses: actions/download-artifact@<sha>
       with: { name: carry-run, path: "${{ runner.temp }}/carry-run" }
     - uses: gkze/carry@v0
