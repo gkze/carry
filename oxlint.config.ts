@@ -184,11 +184,7 @@ export default defineConfig({
     },
     {
       // The step environment is the Action's input boundary.
-      files: [
-        "apps/github-action/src/install.ts",
-        "apps/github-action/src/main.ts",
-        "packages/testing/src/*.ts",
-      ],
+      files: ["apps/github-action/src/main.ts", "packages/testing/src/*.ts"],
       rules: { "node/no-process-env": "off" },
     },
     {

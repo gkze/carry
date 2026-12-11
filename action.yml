@@ -93,10 +93,8 @@ runs:
 
     - name: Install Carry
       shell: bash
-      env:
-        CARRY_CONFIG: ${{ inputs.config }}
-        CARRY_REPOSITORY: ${{ inputs.repository }}
-      run: bun "$GITHUB_ACTION_PATH/apps/github-action/src/install.ts"
+      working-directory: ${{ github.action_path }}
+      run: bun install --frozen-lockfile --production
 
     - name: Run Carry
       id: carry
