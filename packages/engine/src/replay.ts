@@ -28,6 +28,7 @@ export type Replayed =
       /** Paths a regenerator resolved; absent when the replay was clean. */
       readonly regenerated?: readonly string[];
     }
+  | { readonly _tag: "Unchanged" }
   | { readonly _tag: "Conflicted"; readonly paths: readonly string[] };
 
 /**
@@ -162,6 +163,10 @@ export const replay = <R>(env: ReplayEnvironment<R>, input: Replay) =>
       return applied satisfies Replayed;
     const staged = yield* stage(worktree);
     if (staged._tag === "Conflicted") return staged satisfies Replayed;
+    const baseTree = (yield* readCommit(worktree.repository, input.base))
+      .treeId;
+    if (staged.tree === baseTree)
+      return { _tag: "Unchanged" } satisfies Replayed;
     const original = yield* readCommit(worktree.repository, input.commit);
     const commit = yield* commitTree(worktree, {
       author: original.author,

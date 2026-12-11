@@ -55,12 +55,31 @@ export const Dropped = Schema.TaggedStruct("Dropped", {
   reason: Schema.String,
 });
 
-export const Settlement = Schema.Union([Accepted, Adapted, Held, Dropped]);
+/**
+ * The patch's changes are already present in its base (upstream absorbed them),
+ * so no commit is emitted; dependent patches still build on the base.
+ */
+export const Subsumed = Schema.TaggedStruct("Subsumed", {
+  patch: PatchId,
+  /** The patch revision whose replay produced no diff against its base. */
+  source: Sha,
+});
+
+export const Settlement = Schema.Union([
+  Accepted,
+  Adapted,
+  Held,
+  Dropped,
+  Subsumed,
+]);
 export type Settlement = typeof Settlement.Type;
-export type Shipped = Exclude<Settlement, { readonly _tag: "Dropped" }>;
+export type Shipped = Exclude<
+  Settlement,
+  { readonly _tag: "Dropped" | "Subsumed" }
+>;
 
 export const isShipped = (settlement: Settlement): settlement is Shipped =>
-  settlement._tag !== "Dropped";
+  settlement._tag !== "Dropped" && settlement._tag !== "Subsumed";
 
 /** An adapted revision awaiting review, whatever the patch settled as. */
 export const proposalOf = (settlement: Settlement) =>

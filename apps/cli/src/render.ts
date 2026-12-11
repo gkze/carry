@@ -26,6 +26,9 @@ export const describeSettlement = (settlement: Settlement) => {
           : `; proposal ${settlement.proposal}`
       }`;
     }
+    case "Subsumed": {
+      return `${settlement.patch}: subsumed (already in upstream)`;
+    }
   }
 };
 

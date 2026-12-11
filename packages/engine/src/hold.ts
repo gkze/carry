@@ -78,6 +78,12 @@ export const hold = (
         `${reason}; its published revision conflicts too`,
         proposal,
       );
+    if (replayed._tag === "Unchanged")
+      return {
+        _tag: "Subsumed",
+        patch: patch.id,
+        source: last.source,
+      } satisfies Settlement;
     const result = yield* checked(context, {
       commands: patch.verify,
       commit: replayed.commit,

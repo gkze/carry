@@ -27,9 +27,9 @@ const sameIdentity = (one: Identity, other: Identity) =>
   one.email === other.email &&
   one.timestamp === other.timestamp;
 
-/** A settlement that ships a new revision of its patch branch. */
+/** A settlement whose patch branch tip must match its source revision. */
 export interface Revision {
-  readonly commit: Sha;
+  readonly commit?: Sha;
   readonly patch: PatchId;
   readonly source: Sha;
 }
@@ -41,7 +41,7 @@ export interface Revision {
 export const ownTip = ({ fetched }: Deriving, revision: Revision) => {
   const { commit, patch, source } = revision;
   const tip = fetched.patches.get(patch);
-  return tip === source || tip === commit
+  return tip === source || (commit !== undefined && tip === commit)
     ? Effect.void
     : Effect.fail(
         invalid(

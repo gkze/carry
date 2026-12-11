@@ -50,8 +50,8 @@ export interface ReplayStep {
   /** Paths the refresh reported regenerating; absent allows every rule. */
   readonly allowed?: readonly string[];
   readonly base: Sha;
-  /** The commit whose content resolves a conflict. */
-  readonly claimed: Sha;
+  /** The commit whose content resolves a conflict; absent disallows regen. */
+  readonly claimed?: Sha;
   readonly commit: Sha;
   readonly message: (original: string) => string;
 }
@@ -93,46 +93,53 @@ export const deriving = (input: Derivation) =>
     return { ...input, patches, settled, time } satisfies Deriving;
   });
 
-/** Replay one commit; the new commit, or `undefined` when it conflicts. */
-export const replayed = (context: Deriving, step: ReplayStep) => {
+/** Replay one commit under promotion's derivation rules. */
+export const replayStep = (context: Deriving, step: ReplayStep) => {
   const environment: ReplayEnvironment = {
     committer: carryIdentity(context.time),
     keep: () => Effect.void,
-    regenerate: claimedContent(
-      context.config.regenerate,
-      step.claimed,
-      step.allowed,
-    ),
+    regenerate:
+      step.claimed === undefined
+        ? () => Effect.undefined
+        : claimedContent(context.config.regenerate, step.claimed, step.allowed),
   };
   return replay(environment, {
     base: step.base,
     commit: step.commit,
     message: step.message,
     worktree: context.worktree,
-  }).pipe(
+  });
+};
+
+/** Replay one commit; the new commit, or `undefined` when it did not commit. */
+export const replayed = (context: Deriving, step: ReplayStep) =>
+  replayStep(context, step).pipe(
     Effect.map((result) =>
       result._tag === "Committed" ? result.commit : undefined,
     ),
   );
-};
 
 /** A patch's base, derived toward the base `claimed` says it has. */
-const deriveBase = (context: Deriving, patch: PatchId, claimed: Sha) =>
+export const deriveBase = (context: Deriving, patch: PatchId, claimed?: Sha) =>
   Effect.gen(function* () {
     let base = context.manifest.upstream;
     for (const id of context.plan.closure.get(patch) ?? []) {
       const dependency = context.settled.get(id);
-      if (dependency === undefined || !isShipped(dependency))
-        return yield* invalid(`${patch} requires ${id}, which is not shipped`);
-      const next = yield* replayed(context, {
-        base,
-        claimed,
-        commit: dependency.commit,
-        message: (original) => original,
-      });
-      if (next === undefined)
-        return yield* invalid(`${id} does not apply under ${patch}`);
-      base = next;
+      if (dependency?._tag !== "Subsumed") {
+        if (dependency === undefined || !isShipped(dependency))
+          return yield* invalid(
+            `${patch} requires ${id}, which is not shipped`,
+          );
+        const next = yield* replayStep(context, {
+          base,
+          ...(claimed === undefined ? {} : { claimed }),
+          commit: dependency.commit,
+          message: (original) => original,
+        });
+        if (next._tag === "Conflicted")
+          return yield* invalid(`${id} does not apply under ${patch}`);
+        if (next._tag === "Committed") base = next.commit;
+      }
     }
     return base;
   });

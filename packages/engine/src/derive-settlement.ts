@@ -15,7 +15,13 @@ import { patchIdTrailer, trailerValues } from "@carry/domain/trailers";
 import { commit as readCommit } from "@carry/git/history";
 
 import { checkAdapted, ownTip } from "./derive-adapted";
-import { invalid, onDerivedBase, replayed } from "./derive-replay";
+import {
+  deriveBase,
+  invalid,
+  onDerivedBase,
+  replayed,
+  replayStep,
+} from "./derive-replay";
 import type { Deriving } from "./derive-replay";
 import { publishedRevision } from "./lineage";
 import { patchMessage } from "./messages";
@@ -86,6 +92,25 @@ const checkHeld = (
       );
   });
 
+const checkSubsumed = (
+  context: Deriving,
+  patch: Patch,
+  settlement: Tagged<"Subsumed">,
+) =>
+  Effect.gen(function* () {
+    yield* ownTip(context, settlement);
+    const base = yield* deriveBase(context, patch.id);
+    const result = yield* replayStep(context, {
+      base,
+      commit: settlement.source,
+      message: patchMessage(patch.id),
+    });
+    if (result._tag !== "Unchanged")
+      return yield* invalid(
+        `${patch.id} is marked subsumed but still changes its base`,
+      );
+  });
+
 /** Check one settlement of the manifest. */
 export const checkSettlement = (context: Deriving, settlement: Settlement) =>
   Effect.gen(function* () {
@@ -110,6 +135,10 @@ export const checkSettlement = (context: Deriving, settlement: Settlement) =>
       }
       case "Adapted": {
         yield* checkAdapted(context, patch, settlement);
+        break;
+      }
+      case "Subsumed": {
+        yield* checkSubsumed(context, patch, settlement);
         break;
       }
     }

@@ -75,6 +75,11 @@ outputs:
   dropped:
     description: "`refresh`: comma-separated patches left out of the stack."
     value: ${{ steps.carry.outputs.dropped }}
+  subsumed:
+    description: >-
+      `refresh`: comma-separated patches already present in upstream (no commit
+      emitted).
+    value: ${{ steps.carry.outputs.subsumed }}
   promotion:
     description: "`promote`: `Promoted` or `AlreadyPromoted`."
     value: ${{ steps.carry.outputs.promotion }}

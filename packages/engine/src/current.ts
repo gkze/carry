@@ -10,7 +10,7 @@ import type { Attempt, RunContext } from "./run";
 import { checked, refreshReplay } from "./steps";
 
 export type Current =
-  | Extract<Settlement, { readonly _tag: "Accepted" }>
+  | Extract<Settlement, { readonly _tag: "Accepted" | "Subsumed" }>
   | { readonly _tag: "Failed"; readonly failure: RepairFailure };
 
 export const attemptCurrent = (context: RunContext, attempt: Attempt) =>
@@ -25,6 +25,8 @@ export const attemptCurrent = (context: RunContext, attempt: Attempt) =>
         _tag: "Failed",
         failure: { _tag: "Conflict", paths: replayed.paths },
       } satisfies Current;
+    if (replayed._tag === "Unchanged")
+      return { _tag: "Subsumed", patch: patch.id, source } satisfies Current;
     const result = yield* checked(context, {
       commands: patch.verify,
       commit: replayed.commit,

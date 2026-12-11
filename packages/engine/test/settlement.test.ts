@@ -253,3 +253,46 @@ await test("strip removes configured paths after verification and promotes clean
   assert.ok(files.includes("stripped.txt"));
   assert.ok(!files.includes(".github/workflows/ci.yml"));
 });
+
+await test("subsumed patch skips commit without dropping dependents", async () => {
+  const start = await advanceUpstream(repositories, "upstream: base", {
+    "subsumed-base.txt": "0\n",
+  });
+  const absorbed = await writePatch(repositories, {
+    base: start,
+    branch: "patches/absorbed",
+    files: { "absorbed.txt": "from patch\n" },
+    id: "absorbed",
+  });
+  await writePatch(repositories, {
+    base: absorbed,
+    branch: "patches/after-absorbed",
+    files: { "after.txt": "depends on absorbed\n" },
+    id: "after-absorbed",
+  });
+  await advanceUpstream(repositories, "upstream: merges absorbed", {
+    "absorbed.txt": "from patch\n",
+  });
+  const config = configure({
+    ...fork("pub-subsumed"),
+    patches: [
+      { branch: "patches/absorbed", id: "absorbed" },
+      {
+        branch: "patches/after-absorbed",
+        id: "after-absorbed",
+        requires: ["absorbed"],
+      },
+    ],
+  });
+  const { manifest } = succeeded(await refreshed(config, "sub1"));
+  assert.deepEqual(tags(manifest), [
+    "absorbed:Subsumed",
+    "after-absorbed:Accepted",
+  ]);
+  assert.deepEqual(
+    manifest.stack.map(({ patch }) => patch),
+    ["after-absorbed"],
+  );
+  const promoted = succeeded(await promoteManifest(config, manifest));
+  assert.equal(promoted._tag, "Promoted");
+});

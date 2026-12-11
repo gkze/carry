@@ -37,6 +37,12 @@ const annotationFor = (settlement: Settlement) => {
         `Dropped ${settlement.patch}`,
       )(settlement.reason);
     }
+    case "Subsumed": {
+      return annotate(
+        "notice",
+        `Subsumed ${settlement.patch}`,
+      )("already present in base");
+    }
   }
 };
 
@@ -70,6 +76,9 @@ const outcome = (settlement: Settlement) => {
     case "Held":
     case "Dropped": {
       return settlement.reason;
+    }
+    case "Subsumed": {
+      return "already present in base";
     }
   }
 };
@@ -114,6 +123,7 @@ export const refreshOutputs = (
   held: patches(manifest, "Held"),
   manifest: file,
   run: manifest.run,
+  subsumed: patches(manifest, "Subsumed"),
   transfer,
 });
 

@@ -32,27 +32,29 @@ export const prepareBase = (
     let base = context.capture.upstream;
     for (const id of input.dependencies) {
       const dependency = settled.get(id);
-      if (dependency === undefined || !isShipped(dependency))
-        return yield* new PatchBlocked({
-          patch: patch.id,
-          reason: `dependency ${id} has no shipped commit`,
-        });
-      const replayed = yield* replay(
-        refreshReplay(context, worktree.repository),
-        {
-          base,
-          commit: dependency.commit,
-          message: (original) => original,
-          worktree,
-        },
-      );
-      if (replayed._tag === "Conflicted")
-        return yield* new StackConflict({
-          patch: patch.id,
-          paths: replayed.paths,
-          while: "base",
-        });
-      base = replayed.commit;
+      if (dependency?._tag !== "Subsumed") {
+        if (dependency === undefined || !isShipped(dependency))
+          return yield* new PatchBlocked({
+            patch: patch.id,
+            reason: `dependency ${id} has no shipped commit`,
+          });
+        const replayed = yield* replay(
+          refreshReplay(context, worktree.repository),
+          {
+            base,
+            commit: dependency.commit,
+            message: (original) => original,
+            worktree,
+          },
+        );
+        if (replayed._tag === "Conflicted")
+          return yield* new StackConflict({
+            patch: patch.id,
+            paths: replayed.paths,
+            while: "base",
+          });
+        if (replayed._tag === "Committed") base = replayed.commit;
+      }
     }
     return base;
   });

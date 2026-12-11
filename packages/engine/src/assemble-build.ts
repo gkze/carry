@@ -53,6 +53,12 @@ export const build = (
           patch: settlement.patch,
           paths: replayed.paths,
         } satisfies Built;
+      if (replayed._tag === "Unchanged")
+        return {
+          _tag: "Conflicted",
+          patch: settlement.patch,
+          paths: [],
+        } satisfies Built;
       tip = replayed.commit;
       stack.push({
         commit: tip,

@@ -61,7 +61,8 @@ export const settle = (context: RunContext, input: BaseInput) =>
       source,
       worktree,
     });
-    if (current._tag === "Accepted") return settled(current);
+    if (current._tag === "Accepted" || current._tag === "Subsumed")
+      return settled(current);
     const request = yield* gatherContext({
       base,
       failure: current.failure,
