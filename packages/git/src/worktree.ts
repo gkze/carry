@@ -246,6 +246,20 @@ export const restorePaths = (
     ),
   );
 
+/** Remove `paths` (files or directories) from `worktree` on disk. */
+export const removePaths = (
+  { directory }: Worktree,
+  paths: readonly string[],
+) =>
+  Effect.forEach(
+    paths,
+    (file) =>
+      attemptAsync(`remove ${file}`, () =>
+        fs.rm(path.join(directory, file), { force: true, recursive: true }),
+      ),
+    { concurrency: 1, discard: true },
+  );
+
 /** The names of the repository's linked worktrees. */
 export const worktreeNames = (repository: Repository) =>
   attempt("list worktrees", () => repository.worktrees());

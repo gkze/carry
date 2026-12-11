@@ -17,6 +17,8 @@ import { commit as readCommit, singleParent } from "@carry/git/history";
 import { GitError } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
 
+import { stripCommitMessage } from "./replay";
+
 export interface LineageCommit {
   readonly id: Sha;
   readonly message: string;
@@ -43,6 +45,12 @@ export const lineage = (repository: Repository, tip: Sha) =>
   Effect.gen(function* () {
     const commits: LineageCommit[] = [];
     let at = tip;
+    /* Skip a trailing deterministic strip commit to read the stack beneath. */
+    const head = yield* readCommit(repository, at);
+    if (head.message === stripCommitMessage) {
+      const below = yield* singleParent(repository, at);
+      if (below._tag === "Parent") at = below.sha;
+    }
     while (commits.length < lineageLimit) {
       const { message } = yield* readCommit(repository, at);
       const ids = trailerValues(message, patchIdTrailer);

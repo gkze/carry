@@ -4,6 +4,7 @@
  * repeated promotion, and rewritten upstream history are in checks.test.ts.
  */
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { after, test } from "node:test";
 
@@ -217,4 +218,38 @@ await test("an adaptation outside the patch's paths awaits review", async () => 
     await git(repositories.fork, "rev-parse", "refs/heads/carry/review/scope"),
     scope.proposal,
   );
+});
+
+await test("strip removes configured paths after verification and promotes cleanly", async () => {
+  await fs.mkdir(path.join(repositories.upstreamWork, ".github/workflows"), {
+    recursive: true,
+  });
+  const before = await advanceUpstream(repositories, "upstream: add workflow", {
+    ".github/workflows/ci.yml": "name: CI\n",
+  });
+  await writePatch(repositories, {
+    base: before,
+    branch: "patches/stripped",
+    files: { "stripped.txt": "ok\n" },
+    id: "stripped",
+  });
+  const config = configure({
+    ...fork("pub-strip"),
+    patches: [{ branch: "patches/stripped", id: "stripped" }],
+    strip: [".github/workflows"],
+    verify: [["test", "-f", ".github/workflows/ci.yml"]],
+  });
+  const { manifest } = succeeded(await refreshed(config, "strip1"));
+  assert.deepEqual(tags(manifest), ["stripped:Accepted"]);
+  const promoted = succeeded(await promoteManifest(config, manifest));
+  assert.equal(promoted._tag, "Promoted");
+  const files = await git(
+    repositories.fork,
+    "ls-tree",
+    "-r",
+    "--name-only",
+    "refs/heads/pub-strip",
+  );
+  assert.ok(files.includes("stripped.txt"));
+  assert.ok(!files.includes(".github/workflows/ci.yml"));
 });

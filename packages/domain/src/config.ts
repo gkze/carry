@@ -163,6 +163,12 @@ export const Retention = Schema.Struct({
 });
 export type Retention = typeof Retention.Type;
 
+/** Safe relative path for `strip`: no leading slash, `..`, or `.git`. */
+const stripPathPattern = /^(?!\/)(?!.*(?:^|\/)(?:\.\.|\.git)(?:\/|$)).+$/iu;
+
+export const StripPath = Schema.NonEmptyString.check(
+  Schema.isPattern(stripPathPattern),
+);
 /** Every field of the struct takes its own default. */
 const allDefaults = <Struct extends Schema.Top>(schema: Struct) =>
   schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed({})));
@@ -182,6 +188,14 @@ export const CarryConfig = Schema.Struct({
   /** Without it, a failing patch is held or dropped without repair. */
   repair: Schema.optionalKey(RepairPolicy),
   retention: allDefaults(Retention),
+  /**
+   * Relative paths or directories removed from the published stack tip after
+   * verification (for example, `[".github/workflows"]` so upstream workflows
+   * never trigger on the published branch).
+   */
+  strip: Schema.Array(StripPath).pipe(
+    Schema.withDecodingDefaultKey(none<string>()),
+  ),
   upstream: Schema.Struct({
     /**
      * Send the forge token when fetching upstream. Off by default, so a token

@@ -104,22 +104,23 @@ it.
 <details>
 <summary>All configuration fields and defaults</summary>
 
-| Field                   | Default  | Meaning                                                               |
-| ----------------------- | -------- | --------------------------------------------------------------------- |
-| `patches[].requires`    | `[]`     | Patches this one is built on.                                         |
-| `patches[].droppable`   | `false`  | May be left out when it cannot ship.                                  |
-| `patches[].sensitive`   | `false`  | Adapted revisions are proposed on `carry/review/<id>`, never shipped. |
-| `patches[].verify`      | `[]`     | Checks for the patch alone (argument vectors; no shell).              |
-| `patches[].description` | none     | Patch intent supplied to repair agents.                               |
-| `verify`                | `[]`     | Checks for the assembled stack.                                       |
-| `checks.environment`    | `[]`     | Extra env vars passed to checks beyond `PATH`, `HOME`, locale, tmp.   |
-| `checks.timeoutMinutes` | `30`     | Max minutes per check or regeneration command.                        |
-| `regenerate[]`          | `[]`     | `{paths, command}` rebuilt instead of merged (e.g. lockfiles).        |
-| `retention.runs`        | `10`     | Local runs (refs, worktrees, run dirs) kept.                          |
-| `retention.backups`     | `30`     | Remote `refs/carry/backups/*` refs kept.                              |
-| `upstream.authenticate` | `false`  | Send forge token when fetching upstream too.                          |
-| `repair.harness`        | `effect` | Repair runtime: `effect` (Effect AI) or `pi` (optional dependency).   |
-| `repair.maxTurns`       | `30`     | Max model turns per repair.                                           |
+| Field                   | Default  | Meaning                                                                            |
+| ----------------------- | -------- | ---------------------------------------------------------------------------------- |
+| `patches[].requires`    | `[]`     | Patches this one is built on.                                                      |
+| `patches[].droppable`   | `false`  | May be left out when it cannot ship.                                               |
+| `patches[].sensitive`   | `false`  | Adapted revisions are proposed on `carry/review/<id>`, never shipped.              |
+| `patches[].verify`      | `[]`     | Checks for the patch alone (argument vectors; no shell).                           |
+| `patches[].description` | none     | Patch intent supplied to repair agents.                                            |
+| `verify`                | `[]`     | Checks for the assembled stack.                                                    |
+| `checks.environment`    | `[]`     | Extra env vars passed to checks beyond `PATH`, `HOME`, locale, tmp.                |
+| `checks.timeoutMinutes` | `30`     | Max minutes per check or regeneration command.                                     |
+| `regenerate[]`          | `[]`     | `{paths, command}` rebuilt instead of merged (e.g. lockfiles).                     |
+| `strip[]`               | `[]`     | Paths/dirs removed from the published tip after checks (e.g. `.github/workflows`). |
+| `retention.runs`        | `10`     | Local runs (refs, worktrees, run dirs) kept.                                       |
+| `retention.backups`     | `30`     | Remote `refs/carry/backups/*` refs kept.                                           |
+| `upstream.authenticate` | `false`  | Send forge token when fetching upstream too.                                       |
+| `repair.harness`        | `effect` | Repair runtime: `effect` (Effect AI) or `pi` (optional dependency).                |
+| `repair.maxTurns`       | `30`     | Max model turns per repair.                                                        |
 
 Unknown keys are rejected. Forge tokens and model API keys (`ANTHROPIC_API_KEY`,
 `OPENAI_API_KEY`) never enter check environments.

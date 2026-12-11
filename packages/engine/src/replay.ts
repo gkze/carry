@@ -11,8 +11,14 @@ import type { CarryConfig, Patch, Regeneration } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
 import { commit as readCommit } from "@carry/git/history";
 import type { Identity } from "@carry/git/history";
-import type { GitError } from "@carry/git/repository";
-import { applyCommit, commitTree, reset, stage } from "@carry/git/worktree";
+import { GitError } from "@carry/git/repository";
+import {
+  applyCommit,
+  commitTree,
+  removePaths,
+  reset,
+  stage,
+} from "@carry/git/worktree";
 import type { Worktree } from "@carry/git/worktree";
 
 export type Replayed =
@@ -91,6 +97,52 @@ export const adaptationReviewReason = (
   if (patch.sensitive) return "the patch is sensitive";
   return undefined;
 };
+
+/** Canonical commit message for a post-verification path-stripping commit. */
+export const stripCommitMessage = "carry: strip configured paths\n";
+
+export interface StripRequest {
+  readonly base: Sha;
+  readonly identity: Identity;
+  readonly keep: (commit: Sha) => Effect.Effect<void, GitError>;
+  readonly paths: readonly string[];
+  readonly worktree: Worktree;
+}
+
+/**
+ * Remove `paths` from `base` as one deterministic commit, or return `base`
+ * unchanged when `paths` is empty or removes nothing. Shared by assembly and
+ * zero-trust promotion derivation so both produce the exact same object.
+ */
+export const applyStrip = ({
+  base,
+  identity,
+  keep,
+  paths,
+  worktree,
+}: StripRequest) =>
+  Effect.gen(function* () {
+    if (paths.length === 0) return base;
+    yield* reset(worktree, base);
+    yield* removePaths(worktree, paths);
+    const staged = yield* stage(worktree);
+    if (staged._tag !== "Tree")
+      return yield* new GitError({
+        operation: "strip paths",
+        reason: `conflicted paths remain: ${staged.paths.join(", ")}`,
+      });
+    const baseTree = (yield* readCommit(worktree.repository, base)).treeId;
+    if (staged.tree === baseTree) return base;
+    const stripped = yield* commitTree(worktree, {
+      author: identity,
+      committer: identity,
+      message: stripCommitMessage,
+      parent: base,
+      tree: staged.tree,
+    });
+    yield* keep(stripped);
+    return stripped;
+  });
 
 /**
  * Replay `commit`'s change onto `base`, keeping its author. A conflict the

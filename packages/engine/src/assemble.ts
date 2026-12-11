@@ -25,7 +25,8 @@ import {
 } from "./assemble-drop";
 import type { Dropping } from "./assemble-drop";
 import { StackConflict, StackRejected } from "./errors";
-import { runRef, workspace } from "./run";
+import { applyStrip } from "./replay";
+import { committer, keep, runRef, workspace } from "./run";
 import type { RunContext } from "./run";
 import { checked } from "./steps";
 
@@ -132,13 +133,16 @@ export const assemble = (
               });
             return recovered;
           });
-    yield* setRef(
-      repository,
-      runRef(payload.run, "candidate"),
-      final.built.tip,
-    );
+    const candidate = yield* applyStrip({
+      base: final.built.tip,
+      identity: committer(context),
+      keep: (commit) => keep(repository, payload.run, commit),
+      paths: payload.config.strip,
+      worktree,
+    });
+    yield* setRef(repository, runRef(payload.run, "candidate"), candidate);
     const manifest: StackManifest = {
-      candidate: final.built.tip,
+      candidate,
       config: capture.config,
       run: payload.run,
       settlements: final.settlements,

@@ -24,6 +24,8 @@ import type { Derivation, Deriving } from "./derive-replay";
 import { checkSettlement } from "./derive-settlement";
 import { lineage } from "./lineage";
 import { stackMessage } from "./messages";
+import { applyStrip } from "./replay";
+import { carryIdentity } from "./run";
 
 export type { Derivation, Fetched } from "./derive-replay";
 
@@ -64,6 +66,17 @@ const checkStack = (context: Deriving) =>
         );
       tip = entry.commit;
     }
+    const expectedCandidate = yield* applyStrip({
+      base: tip,
+      identity: carryIdentity(context.time),
+      keep: () => Effect.void,
+      paths: context.config.strip,
+      worktree: context.worktree,
+    });
+    if (expectedCandidate !== manifest.candidate)
+      return yield* invalid(
+        `${manifest.candidate} does not match the derived stack candidate`,
+      );
   });
 
 export const derive = (input: Derivation) =>
