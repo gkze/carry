@@ -6,20 +6,25 @@
  */
 import { Effect } from "effect";
 
-import type { Sha } from "@carry/domain/identifiers";
+import type { PatchId, Sha } from "@carry/domain/identifiers";
 import type { Settlement } from "@carry/domain/settlement";
 
 import { PatchBlocked } from "./errors";
-import { lineage } from "./lineage";
+import { publishedRevision } from "./lineage";
 import { patchMessage } from "./messages";
 import { replay } from "./replay";
 import type { Attempt, RunContext } from "./run";
 import { checked, refreshReplay } from "./steps";
 
-const unshippable = (
+/** Reason when a patch is dropped or blocked by a dropped dependency. */
+export const droppedDependencyReason = (dependency: PatchId) =>
+  `requires ${dependency}, which is dropped`;
+
+/** Drop a droppable patch, or fail the run with `PatchBlocked`. */
+export const unshippable = (
   patch: Attempt["patch"],
   reason: string,
-  proposal: Sha | undefined,
+  proposal?: Sha,
 ) => {
   const kept = proposal === undefined ? {} : { proposal };
   return patch.droppable
@@ -38,25 +43,6 @@ export interface Hold {
   readonly proposal?: Sha;
   readonly reason: string;
 }
-
-/**
- * The published stack's commit for a patch and the patch commit it was replayed
- * from. Only the stack's own commits are read, however upstream's history
- * changed underneath it.
- */
-export const publishedRevision = (
-  repository: Attempt["worktree"]["repository"],
-  previous: Sha,
-  patch: Attempt["patch"]["id"],
-) =>
-  lineage(repository, previous).pipe(
-    Effect.map(({ commits }) => {
-      const carried = commits.find((entry) => entry.patch === patch);
-      return carried === undefined
-        ? undefined
-        : { commit: carried.id, source: carried.source ?? carried.id };
-    }),
-  );
 
 export const hold = (
   context: RunContext,

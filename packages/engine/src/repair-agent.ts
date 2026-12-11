@@ -64,13 +64,39 @@ export interface TurnResponse {
   readonly truncated: boolean;
 }
 
+const deterministicAgentPattern = new RegExp(
+  [
+    String.raw`\b(?:400|401|403|404|413|422)\b`,
+    "invalid_request",
+    "invalid_api_key",
+    "invalid api key",
+    "insufficient_quota",
+    "authentication_error",
+    "permission_error",
+    "context_length",
+    "maximum context length",
+    "prompt is too long",
+    "model_not_found",
+    "not_found_error",
+  ].join("|"),
+  "iu",
+);
+
+/**
+ * Whether an agent error is likely transient (rate limit, overload, network,
+ * 5xx) rather than a deterministic request, auth, or context-limit error.
+ */
+export const isTransientAgentError = (reason: string) =>
+  !deterministicAgentPattern.test(reason);
+
 /**
  * The model could not complete the turn: the provider failed or the response
- * was malformed. Carry retries it within limits.
+ * was malformed. Transient failures are retried and become outages;
+ * deterministic failures are recorded as failed turns.
  */
 export class AgentFailure extends Schema.TaggedError<AgentFailure>()(
   "AgentFailure",
-  { reason: Schema.String },
+  { reason: Schema.String, transient: Schema.Boolean },
 ) {}
 
 export class RepairAgent extends Context.Service<

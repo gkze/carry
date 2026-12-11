@@ -64,7 +64,9 @@ export const decodeInputs = (
   environment: Readonly<Record<string, string | undefined>>,
 ) => {
   const given = Object.fromEntries(
-    Object.entries(environment).filter(([, value]) => value !== ""),
+    Object.entries(environment).filter(
+      ([, value]) => value !== undefined && value !== "",
+    ),
   );
   const { GITHUB_RUN_ATTEMPT: attempt, GITHUB_RUN_ID: id } = given;
   const run =

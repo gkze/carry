@@ -8,7 +8,14 @@ import type * as Es from "es-git";
 
 import type { Sha } from "@carry/domain/identifiers";
 
-import { attempt, attemptAsync, toSha, withRemote } from "./repository";
+import {
+  attempt,
+  attemptAsync,
+  GitError,
+  isMissing,
+  toSha,
+  withRemote,
+} from "./repository";
 import type { Repository } from "./repository";
 
 /** The commit a local ref points at, or `undefined` when it is absent. */
@@ -20,12 +27,6 @@ export const target = (repository: Repository, ref: string) =>
         : Effect.undefined,
     ),
   );
-
-/** Resolve a revision that must name a commit. */
-export const resolve = (repository: Repository, revision: string) =>
-  attempt(`resolve ${revision}`, () =>
-    repository.getCommit(repository.revparseSingle(revision)).id(),
-  ).pipe(Effect.flatMap((id) => toSha(`resolve ${revision}`, id)));
 
 /** Remove a local ref if it exists. */
 export const deleteRef = (repository: Repository, ref: string) =>
@@ -40,32 +41,31 @@ export const deleteRef = (repository: Repository, ref: string) =>
  * values, and a failed rename removes the scratch tag again.
  */
 export const setRef = (repository: Repository, ref: string, commit: Sha) =>
-  attempt(`set ${ref}`, () => {
+  Effect.gen(function* () {
     const scratch = `carry-scratch-${randomUUID()}`;
-    repository.createLightweightTag(scratch, repository.getObject(commit), {
-      force: true,
+    const scratchRef = `refs/tags/${scratch}`;
+    yield* attempt(`set ${ref}`, () => {
+      repository.createLightweightTag(scratch, repository.getObject(commit), {
+        force: true,
+      });
     });
-    try {
-      repository
-        .getReference(`refs/tags/${scratch}`)
-        .rename(ref, { force: true });
-    } catch (error) {
-      try {
-        repository.findReference(`refs/tags/${scratch}`)?.delete();
-      } catch {
-        /* Preserve the primary rename error if scratch cleanup also fails. */
-      }
-      throw error;
-    }
+    yield* attempt(`set ${ref}`, () => {
+      repository.getReference(scratchRef).rename(ref, { force: true });
+    }).pipe(
+      Effect.onError(() =>
+        deleteRef(repository, scratchRef).pipe(
+          Effect.tapError((cleanup) =>
+            Effect.logWarning(
+              `could not remove scratch tag ${scratchRef}: ${cleanup.message}`,
+            ),
+          ),
+          Effect.ignore,
+        ),
+      ),
+    );
   });
 
 const packedLine = /^(?<sha>[0-9a-f]{40}) (?<name>\S+)$/u;
-
-const isMissing = (cause: unknown) =>
-  typeof cause === "object" &&
-  cause !== null &&
-  "code" in cause &&
-  cause.code === "ENOENT";
 
 /** Loose ref files under `directory`, named relative to the Git directory. */
 const looseRefs = async (gitDirectory: string, directory: string) => {
@@ -79,14 +79,23 @@ const looseRefs = async (gitDirectory: string, directory: string) => {
       throw error;
     });
   const files = entries
-    .filter((entry) => entry.isFile())
+    .filter((entry) => entry.isFile() && !entry.name.endsWith(".lock"))
     .map((entry) => path.join(entry.parentPath, entry.name));
-  return Promise.all(
-    files.map(async (file): Promise<[string, string]> => [
-      path.relative(gitDirectory, file).split(path.sep).join("/"),
-      (await fs.readFile(file, "utf8")).trim(),
-    ]),
+  const read = await Promise.all(
+    files.map(async (file): Promise<readonly [string, string] | undefined> => {
+      const value = await fs.readFile(file, "utf8").catch((error: unknown) => {
+        if (isMissing(error)) return;
+        throw error;
+      });
+      return value === undefined
+        ? undefined
+        : [
+            path.relative(gitDirectory, file).split(path.sep).join("/"),
+            value.trim(),
+          ];
+    }),
   );
+  return read.filter((entry) => entry !== undefined);
 };
 
 /**
@@ -95,36 +104,43 @@ const looseRefs = async (gitDirectory: string, directory: string) => {
  * Git directory; Carry lists only refs it owns, which are never symbolic.
  */
 export const listRefs = (repository: Repository, prefix: string) =>
-  attemptAsync(`list ${prefix}`, async () => {
-    const gitDirectory = repository.path();
-    const values = new Map<string, string>();
-    const packed = await fs
-      .readFile(path.join(gitDirectory, "packed-refs"), "utf8")
-      .catch((error: unknown) => {
-        if (isMissing(error)) return "";
-        throw error;
-      });
-    for (const line of packed.split("\n")) {
-      const { name, sha } = packedLine.exec(line)?.groups ?? {};
-      if (name?.startsWith(prefix) === true && sha !== undefined)
-        values.set(name, sha);
-    }
-    const directory = prefix.slice(0, prefix.lastIndexOf("/") + 1);
-    for (const [name, sha] of await looseRefs(gitDirectory, directory))
-      if (name.startsWith(prefix)) values.set(name, sha);
-    return [...values];
-  }).pipe(
-    Effect.flatMap((entries) =>
-      Effect.all(
-        entries.map(([name, value]) =>
-          toSha(`list ${prefix}`, value).pipe(
-            Effect.map((sha) => [name, sha] as const),
+  prefix.startsWith("refs/")
+    ? attemptAsync(`list ${prefix}`, async () => {
+        const gitDirectory = repository.path();
+        const values = new Map<string, string>();
+        const packed = await fs
+          .readFile(path.join(gitDirectory, "packed-refs"), "utf8")
+          .catch((error: unknown) => {
+            if (isMissing(error)) return "";
+            throw error;
+          });
+        for (const line of packed.split("\n")) {
+          const { name, sha } = packedLine.exec(line)?.groups ?? {};
+          if (name?.startsWith(prefix) === true && sha !== undefined)
+            values.set(name, sha);
+        }
+        const directory = prefix.slice(0, prefix.lastIndexOf("/") + 1);
+        for (const [name, sha] of await looseRefs(gitDirectory, directory))
+          if (name.startsWith(prefix)) values.set(name, sha);
+        return [...values];
+      }).pipe(
+        Effect.flatMap((entries) =>
+          Effect.all(
+            entries.map(([name, value]) =>
+              toSha(`list ${prefix}`, value).pipe(
+                Effect.map((sha) => [name, sha] as const),
+              ),
+            ),
           ),
         ),
-      ),
-    ),
-    Effect.map((entries) => new Map(entries)),
-  );
+        Effect.map((entries) => new Map(entries)),
+      )
+    : Effect.fail(
+        new GitError({
+          operation: `list ${prefix}`,
+          reason: `ref prefix must start with refs/: ${prefix}`,
+        }),
+      );
 
 export interface FetchRef {
   readonly credential?: Es.Credential;

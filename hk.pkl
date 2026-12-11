@@ -14,7 +14,7 @@ local linters = new Mapping<String, Step> {
     stage = glob
   }
   ["typecheck"] {
-    glob = List("*.ts", "*.tsx", "tsconfig.json", "package.json")
+    glob = List("*.ts", "*.tsx", "tsconfig.json", "packages/tsconfig/base.json", "package.json")
     check = "bun run typecheck"
   }
 }

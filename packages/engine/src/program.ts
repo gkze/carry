@@ -5,7 +5,7 @@
  */
 import path from "node:path";
 
-import { Effect, FileSystem } from "effect";
+import { Effect } from "effect";
 import type { Layer } from "effect";
 
 import { configDigest } from "@carry/domain/config";
@@ -34,9 +34,6 @@ export const refresh = <E = never>(options: RefreshOptions<E>) =>
     const repository = path.resolve(options.repository);
     const state = yield* asGitFailure(
       stateDirectory(repository, options.state),
-    );
-    yield* FileSystem.FileSystem.use((fs) =>
-      fs.makeDirectory(state, { recursive: true }),
     );
     return yield* withStateLock(
       state,

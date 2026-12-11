@@ -36,3 +36,6 @@ export const BranchName = Schema.String.check(
   ),
 ).pipe(Schema.brand("BranchName"));
 export type BranchName = typeof BranchName.Type;
+
+/** The full Git ref name for a branch. */
+export const branchRef = (branch: BranchName) => `refs/heads/${branch}`;

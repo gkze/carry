@@ -8,7 +8,10 @@ import type { Sha } from "@carry/domain/identifiers";
 import { proposalOf } from "@carry/domain/settlement";
 import type { StackManifest } from "@carry/domain/settlement";
 
+import { headRef, reviewRef } from "./run";
 import type { RefChange } from "./transaction";
+
+export { reviewRef } from "./run";
 
 /** Remote refs that keep replaced published tips reachable. */
 export const backupPrefix = "refs/carry/backups/";
@@ -20,25 +23,47 @@ const timeDigits = 12;
 export const backupRef = (previous: Sha, time: number) =>
   `${backupPrefix}${String(time).padStart(timeDigits, "0")}-${previous}`;
 
-/** Remote-side branch that holds a patch's adapted proposal. */
-export const reviewRef = (patch: string) => `refs/heads/carry/review/${patch}`;
-
 const change = (ref: string, to: Sha, expected?: Sha): RefChange =>
   expected === undefined ? { ref, to } : { expected, ref, to };
 
-/** Every change the manifest implies, leased on what was read. */
+interface PromotionPlan {
+  readonly config: CarryConfig;
+  readonly manifest: StackManifest;
+}
+
+/** Unique remote ref names that a promotion needs to read before applying. */
+export const trackedRefs = (
+  { config, manifest }: PromotionPlan,
+  backup: string | undefined,
+): readonly string[] => {
+  const branches = new Map(
+    config.patches.map((patch) => [patch.id, patch.branch]),
+  );
+  const refs = new Set<string>([headRef(config.fork.branch)]);
+  if (backup !== undefined && manifest.previous !== undefined) refs.add(backup);
+  for (const settlement of manifest.settlements) {
+    const branch = branches.get(settlement.patch);
+    if (
+      branch !== undefined &&
+      (settlement._tag === "Accepted" || settlement._tag === "Adapted")
+    )
+      refs.add(headRef(branch));
+    if (proposalOf(settlement) !== undefined)
+      refs.add(reviewRef(settlement.patch));
+  }
+  return [...refs];
+};
+
+/** Pending changes implied by the manifest, leased on `current`. */
 export const plannedChanges = (
-  {
-    config,
-    manifest,
-  }: { readonly config: CarryConfig; readonly manifest: StackManifest },
+  { config, manifest }: PromotionPlan,
   current: ReadonlyMap<string, Sha>,
   backup: string | undefined,
 ) => {
   const branches = new Map(
     config.patches.map((patch) => [patch.id, patch.branch]),
   );
-  const published = `refs/heads/${config.fork.branch}`;
+  const published = headRef(config.fork.branch);
   const changes = [
     change(published, manifest.candidate, current.get(published)),
   ];
@@ -50,7 +75,7 @@ export const plannedChanges = (
       branch !== undefined &&
       (settlement._tag === "Accepted" || settlement._tag === "Adapted")
     ) {
-      const ref = `refs/heads/${branch}`;
+      const ref = headRef(branch);
       const found = current.get(ref);
       /* A repeated promotion finds the branch already at its new commit. */
       const expected = found === settlement.commit ? found : settlement.source;
@@ -62,7 +87,7 @@ export const plannedChanges = (
       changes.push(change(ref, proposal, current.get(ref)));
     }
   }
-  return changes;
+  return changes.filter(({ ref, to }) => current.get(ref) !== to);
 };
 
 /** Deletions of the oldest backups beyond `keep`, once `adding` is added. */

@@ -8,17 +8,21 @@ import { Effect } from "effect";
 import type { Patch } from "@carry/domain/config";
 import { fetchRef } from "@carry/git/refs";
 import type { FetchRef } from "@carry/git/refs";
+import { isTransientGitError } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
 
 import { MissingUpstream } from "./errors";
 import { outage } from "./outage";
-import { runRef } from "./run";
+import { headRef, runRef } from "./run";
 import type { RefreshPayload } from "./run";
 
-/** A fetch whose failure is an outage rather than a journaled outcome. */
+/**
+ * A fetch whose transient transport/network failure is an unrecorded outage;
+ * deterministic local or configuration Git errors fail normally.
+ */
 export const fetchOrDie = (repository: Repository, request: FetchRef) =>
   fetchRef(repository, request).pipe(
-    Effect.catchTag("GitError", (error) => outage(error.message)),
+    Effect.catchIf(isTransientGitError, (error) => outage(error.message)),
   );
 
 /** What every capture fetch needs. */
@@ -38,7 +42,7 @@ export const fetchUpstream = ({ credentials, payload, repository }: Fetching) =>
     const tip = yield* fetchOrDie(repository, {
       ...(upstream.authenticate ? credentials : {}),
       into: runRef(payload.run, "upstream"),
-      ref: `refs/heads/${upstream.branch}`,
+      ref: headRef(upstream.branch),
       remote: upstream.url,
     });
     if (tip === undefined)
@@ -58,7 +62,7 @@ export const fetchPublished = ({
   fetchOrDie(repository, {
     ...credentials,
     into: runRef(payload.run, "previous"),
-    ref: `refs/heads/${payload.config.fork.branch}`,
+    ref: headRef(payload.config.fork.branch),
     remote: payload.config.fork.remote,
   });
 
@@ -70,6 +74,6 @@ export const fetchPatch = (
   fetchOrDie(repository, {
     ...credentials,
     into: runRef(payload.run, `patches/${patch.id}`),
-    ref: `refs/heads/${patch.branch}`,
+    ref: headRef(patch.branch),
     remote: payload.config.fork.remote,
   });

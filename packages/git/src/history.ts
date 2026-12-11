@@ -5,15 +5,16 @@ import type * as Es from "es-git";
 
 import type { Sha } from "@carry/domain/identifiers";
 
-import { attempt, GitError, toSha } from "./repository";
-import type { Repository } from "./repository";
+import {
+  attempt,
+  GitError,
+  isNotFoundGitError,
+  toSha,
+  toSignature,
+} from "./repository";
+import type { Repository, SignatureInput } from "./repository";
 
-export interface Identity {
-  readonly email: string;
-  readonly name: string;
-  /** Seconds since the epoch. libgit2 bindings do not expose the offset. */
-  readonly timestamp: number;
-}
+export type Identity = SignatureInput;
 
 export interface CommitInfo {
   readonly author: Identity;
@@ -67,20 +68,56 @@ export const range = (
     ),
   );
 
+export type ParentOutcome =
+  | { readonly _tag: "Parent"; readonly sha: Sha }
+  | { readonly _tag: "Root" }
+  | { readonly _tag: "Merge" };
+
+const revparseOptional = (
+  repository: Repository,
+  operation: string,
+  spec: string,
+) =>
+  attempt(operation, () => repository.revparseSingle(spec)).pipe(
+    Effect.flatMap((value) => toSha(operation, value)),
+    Effect.catchIf(isNotFoundGitError, () => Effect.undefined),
+  );
+
 /**
- * A commit's single parent. Roots and merges are rejected: a commit whose walk,
- * excluding its first parent, reaches more than itself has another.
+ * Inspect a commit's parent structure in O(1): verifies the commit exists, then
+ * checks `^1` and `^2` so roots, merges (including degenerate merges), and
+ * repository errors are never conflated.
  */
-export const parent = (repository: Repository, id: Sha) =>
+export const singleParent = (
+  repository: Repository,
+  id: Sha,
+): Effect.Effect<ParentOutcome, GitError> =>
   Effect.gen(function* () {
     const operation = `read the parent of ${id}`;
-    const first = yield* attempt(operation, () =>
-      repository.revparseSingle(`${id}^1`),
-    ).pipe(Effect.flatMap((value) => toSha(operation, value)));
-    const own = yield* range(repository, [id], [first]);
-    if (own.length !== 1)
-      return yield* new GitError({ operation, reason: "it is a merge" });
-    return first;
+    yield* attempt(operation, () => repository.getCommit(id));
+    const first = yield* revparseOptional(repository, operation, `${id}^1`);
+    if (first === undefined) return { _tag: "Root" } as const;
+    const second = yield* revparseOptional(repository, operation, `${id}^2`);
+    if (second !== undefined) return { _tag: "Merge" } as const;
+    return { _tag: "Parent", sha: first } as const;
+  });
+
+/** A commit's single parent; roots and merges fail with `GitError`. */
+export const parent = (repository: Repository, id: Sha) =>
+  Effect.gen(function* () {
+    const outcome = yield* singleParent(repository, id);
+    const operation = `read the parent of ${id}`;
+    switch (outcome._tag) {
+      case "Parent": {
+        return outcome.sha;
+      }
+      case "Root": {
+        return yield* new GitError({ operation, reason: "it has no parent" });
+      }
+      case "Merge": {
+        return yield* new GitError({ operation, reason: "it is a merge" });
+      }
+    }
   });
 
 const deltaPaths = (diff: Es.Diff) => {
@@ -110,12 +147,7 @@ export const isAncestor = (
     ancestor === descendant
       ? true
       : repository.getMergeBase(ancestor, descendant) === ancestor,
-  ).pipe(
-    Effect.catchIf(
-      (error) => error.reason.toLowerCase().includes("no merge base"),
-      () => Effect.succeed(false),
-    ),
-  );
+  ).pipe(Effect.catchIf(isNotFoundGitError, () => Effect.succeed(false)));
 
 /** Paths that differ between two commits' trees. */
 export const diffPaths = (repository: Repository, from: Sha, to: Sha) =>
@@ -194,20 +226,16 @@ export const commitsTouching = (repository: Repository, query: Touching) =>
     const wanted = new Set(query.paths);
     const ids = yield* range(repository, [query.to], [query.from]);
     const found: UpstreamCommit[] = [];
+    let truncated = false;
     for (const id of ids.slice(0, query.scan)) {
-      if (found.length === query.limit) break;
-      const from = yield* parent(repository, id).pipe(
-        Effect.map((value) => ({ _tag: "Single" as const, value })),
-        Effect.catchIf(
-          (error) =>
-            error.reason === "it is a merge" ||
-            error.reason.toLowerCase().includes("does not exist"),
-          () => Effect.succeed({ _tag: "Skip" as const }),
-        ),
-      );
+      if (found.length === query.limit) {
+        truncated = true;
+        break;
+      }
+      const from = yield* singleParent(repository, id);
       const paths =
-        from._tag === "Single"
-          ? deltaPaths(yield* diffWithParent(repository, id, from.value))
+        from._tag === "Parent"
+          ? deltaPaths(yield* diffWithParent(repository, id, from.sha))
           : [];
       if (paths.some((path) => wanted.has(path))) {
         const info = yield* commit(repository, id);
@@ -218,10 +246,7 @@ export const commitsTouching = (repository: Repository, query: Touching) =>
         });
       }
     }
-    return {
-      commits: found,
-      complete: ids.length <= query.scan && found.length < query.limit,
-    };
+    return { commits: found, complete: ids.length <= query.scan && !truncated };
   });
 
 export interface NewCommit {
@@ -236,16 +261,8 @@ export interface NewCommit {
 export const createCommit = (repository: Repository, spec: NewCommit) =>
   attempt("commit", () =>
     repository.commit(repository.getTree(spec.tree), spec.message, {
-      author: {
-        email: spec.author.email,
-        name: spec.author.name,
-        timeOptions: { offset: 0, timestamp: spec.author.timestamp },
-      },
-      committer: {
-        email: spec.committer.email,
-        name: spec.committer.name,
-        timeOptions: { offset: 0, timestamp: spec.committer.timestamp },
-      },
+      author: toSignature(spec.author),
+      committer: toSignature(spec.committer),
       parents: [...spec.parents],
     }),
   ).pipe(Effect.flatMap((id) => toSha("commit", id)));

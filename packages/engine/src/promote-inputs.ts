@@ -7,6 +7,7 @@ import { Effect, Result } from "effect";
 
 import { configDigest } from "@carry/domain/config";
 import type { CarryConfig } from "@carry/domain/config";
+import { branchRef } from "@carry/domain/identifiers";
 import type { PatchId, Sha } from "@carry/domain/identifiers";
 import type { Plan } from "@carry/domain/plan";
 import { checkCoverage } from "@carry/domain/settlement";
@@ -30,8 +31,6 @@ export interface PromoteInput {
   readonly transfer?: string;
 }
 
-export { asGitFailure } from "./errors";
-
 /** The local ref that holds a fetched promotion input. */
 const into = (name: string) => `refs/carry/promote/${name}`;
 
@@ -45,7 +44,7 @@ const fetchInputs = (
     const upstream = yield* fetchRef(repository, {
       ...(config.upstream.authenticate ? credentials : {}),
       into: into("upstream"),
-      ref: `refs/heads/${config.upstream.branch}`,
+      ref: branchRef(config.upstream.branch),
       remote: config.upstream.url,
     });
     const { branch } = config.upstream;
@@ -56,7 +55,7 @@ const fetchInputs = (
     const published = yield* fetchRef(repository, {
       ...credentials,
       into: into("published"),
-      ref: `refs/heads/${config.fork.branch}`,
+      ref: branchRef(config.fork.branch),
       remote: config.fork.remote,
     });
     const patches = new Map<PatchId, Sha | undefined>();
@@ -66,7 +65,7 @@ const fetchInputs = (
         yield* fetchRef(repository, {
           ...credentials,
           into: into(`patches/${patch.id}`),
-          ref: `refs/heads/${patch.branch}`,
+          ref: branchRef(patch.branch),
           remote: config.fork.remote,
         }),
       );

@@ -27,30 +27,31 @@ import {
   RepairToolkit,
   repairHandlers,
 } from "./repair-tools";
-import { committer, GitFailure, keep } from "./run";
+import { committer, GitFailure, keep, workspace } from "./run";
 import type { RunContext } from "./run";
-import { workspace } from "./workspace";
 
 /** How long one model turn may take, in minutes, including its tool calls. */
 const turnMinutes = 15;
 
 export const turnTimeout = Duration.minutes(turnMinutes);
 
-/**
- * How far apart retries of a failed model call are: from 5 seconds up to a
- * minute. A reference, so tests can shorten it.
- */
-/** Retries of a failed model call before the turn dies. */
+/** Retries of a transient model failure before the turn stops as an outage. */
 export const transientRetries = 4;
 
+/**
+ * How far apart retries of a transient model call are: jittered exponential
+ * backoff from 5 seconds up to a minute. A reference, so tests can shorten it.
+ */
 export const RepairRetries = Context.Reference<Schedule.Schedule<unknown>>(
   "@carry/engine/RepairRetries",
   {
     defaultValue: () =>
-      Schedule.min([
-        Schedule.exponential("5 seconds"),
-        Schedule.spaced("1 minute"),
-      ]),
+      Schedule.jittered(
+        Schedule.min([
+          Schedule.exponential("5 seconds"),
+          Schedule.spaced("1 minute"),
+        ]),
+      ),
   },
 );
 
@@ -189,20 +190,25 @@ export const repairTurn = (context: RunContext, input: TurnInput) =>
       Effect.retry({
         schedule: retries,
         times: transientRetries,
-        while: (error) => error._tag === "AgentFailure",
+        while: (error) => error._tag === "AgentFailure" && error.transient,
       }),
       Effect.map((response) => ({ _tag: "Answered" as const, response })),
       Effect.catchTag("TurnTimedOut", (failure) =>
-        Effect.succeed({ _tag: "TimedOut" as const, failure }),
+        Effect.succeed({ _tag: "Failed" as const, reason: failure.reason }),
       ),
       Effect.catchTag("AgentFailure", (failure) =>
-        outage(`the model failed: ${failure.reason}`),
+        failure.transient
+          ? outage(`the model failed: ${failure.reason}`)
+          : Effect.succeed({
+              _tag: "Failed" as const,
+              reason: `the model failed: ${failure.reason}`,
+            }),
       ),
     );
-    if (generated._tag === "TimedOut")
+    if (generated._tag === "Failed")
       return {
         messages: [],
-        note: generated.failure.reason,
+        note: generated.reason,
         snapshot: input.snapshot,
         state: "failed",
       } satisfies Turn;

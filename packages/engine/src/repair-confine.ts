@@ -11,6 +11,8 @@ import path from "node:path";
 
 import { Effect, Option } from "effect";
 
+import { isMissing } from "@carry/git/repository";
+
 export const problem = (message: string) => ({ problem: message });
 
 /** Whether a path component names Git's directory, in any letter case. */
@@ -62,10 +64,21 @@ export const confine = (root: string, requested: string, access: Access) =>
       path.join(root, ...components.slice(0, index + 1)),
     );
     for (const current of prefixes) {
-      const stat = yield* Effect.tryPromise(() => fs.lstat(current)).pipe(
-        Effect.option,
+      const stat = yield* Effect.tryPromise({
+        catch: (cause) => cause,
+        try: () => fs.lstat(current),
+      }).pipe(
+        Effect.map(Option.some),
+        Effect.catchIf(isMissing, () => Effect.succeed(Option.none())),
+        Effect.mapError((cause) =>
+          problem(
+            `cannot inspect ${requested}: ${
+              cause instanceof Error ? cause.message : String(cause)
+            }`,
+          ),
+        ),
       );
-      /* A component that cannot be inspected, usually absent, ends the walk. */
+      /* An absent component ends the walk; non-ENOENT errors fail closed. */
       if (Option.isNone(stat)) break;
       if (stat.value.isSymbolicLink()) {
         if (access === "write")

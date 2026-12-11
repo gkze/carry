@@ -1,14 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ConfigProvider, Effect, Exit, Layer } from "effect";
+import { ConfigProvider, Effect, Exit, Layer, Schema } from "effect";
 
+import { ModelSpec } from "@carry/domain/config";
 import { repairAgent } from "@carry/models/agent";
 import { languageModel } from "@carry/models/model";
 
+const decodeModel = Schema.decodeUnknownSync(ModelSpec);
+
 const build = (env: Readonly<Record<string, string>>, model: string) =>
   Effect.runPromiseExit(
-    Layer.build(languageModel({ harness: "effect", maxTurns: 1, model })).pipe(
+    Layer.build(
+      languageModel({
+        harness: "effect",
+        maxTurns: 1,
+        model: decodeModel(model),
+      }),
+    ).pipe(
       Effect.scoped,
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
     ),
@@ -30,7 +39,9 @@ await test("a present key builds the model without a network call", async () => 
 
 const buildAgent = (env: Readonly<Record<string, string>>, model: string) =>
   Effect.runPromiseExit(
-    Layer.build(repairAgent({ harness: "pi", maxTurns: 1, model })).pipe(
+    Layer.build(
+      repairAgent({ harness: "pi", maxTurns: 1, model: decodeModel(model) }),
+    ).pipe(
       Effect.scoped,
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
     ),

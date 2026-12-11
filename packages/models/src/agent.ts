@@ -48,8 +48,12 @@ const pi = (policy: RepairPolicy) =>
     }),
   );
 
+const harnessLayer = {
+  effect: (policy: RepairPolicy) =>
+    effectAgent.pipe(Layer.provide(languageModel(policy))),
+  pi,
+} satisfies Record<RepairPolicy["harness"], (policy: RepairPolicy) => unknown>;
+
 /** The agent for `policy`, failing early when its model is unavailable. */
 export const repairAgent = (policy: RepairPolicy) =>
-  policy.harness === "pi"
-    ? pi(policy)
-    : effectAgent.pipe(Layer.provide(languageModel(policy)));
+  harnessLayer[policy.harness](policy);

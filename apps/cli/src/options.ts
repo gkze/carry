@@ -3,7 +3,7 @@
  */
 import path from "node:path";
 
-import { Config, Option } from "effect";
+import { Config, Option, Redacted } from "effect";
 import type { Layer } from "effect";
 import { Argument, Flag } from "effect/cli";
 
@@ -30,7 +30,9 @@ export const configFile = (options: { config: string; repository: string }) =>
   path.resolve(options.repository, options.config);
 
 /** A forge token from `CARRY_TOKEN`, kept out of argument lists and logs. */
-export const token = Config.option(Config.Redacted("CARRY_TOKEN"));
+export const token = Config.option(Config.Redacted("CARRY_TOKEN")).pipe(
+  Config.map(Option.filter((secret) => Redacted.value(secret).length > 0)),
+);
 
 /** Credentials for fetches and pushes from `CARRY_TOKEN`, if it is set. */
 export const credentials = token.pipe(
@@ -56,11 +58,13 @@ export const patchId = Argument.String("patch").pipe(
   Argument.withDescription("The configured patch's id."),
 );
 
+const nonEmptyOr = (variable: string, fallback: string) =>
+  Config.String(variable).pipe(
+    Config.withDefault(fallback),
+    Config.map((value) => (value.length === 0 ? fallback : value)),
+  );
+
 export const forge = Config.all({
-  endpoint: Config.String("GITHUB_GRAPHQL_URL").pipe(
-    Config.withDefault("https://api.github.com/graphql"),
-  ),
-  serverUrl: Config.String("GITHUB_SERVER_URL").pipe(
-    Config.withDefault("https://github.com"),
-  ),
+  endpoint: nonEmptyOr("GITHUB_GRAPHQL_URL", "https://api.github.com/graphql"),
+  serverUrl: nonEmptyOr("GITHUB_SERVER_URL", "https://github.com"),
 });

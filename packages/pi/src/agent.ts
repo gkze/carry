@@ -28,10 +28,13 @@ import type { Context } from "effect";
 import { Tool } from "effect/ai";
 import type { Toolkit } from "effect/ai";
 
-import { parseModel } from "@carry/domain/config";
-import type { ModelProvider } from "@carry/domain/config";
+import type { ModelProvider, ModelRef } from "@carry/domain/config";
 import { ModelUnavailable } from "@carry/engine/errors";
-import { AgentFailure, RepairAgent } from "@carry/engine/repair-agent";
+import {
+  AgentFailure,
+  isTransientAgentError,
+  RepairAgent,
+} from "@carry/engine/repair-agent";
 import type { RepairTools, TurnResponse } from "@carry/engine/repair-agent";
 
 /** A Pi model and the stream function that reaches it. */
@@ -42,32 +45,23 @@ export interface PiRuntime {
   readonly stream: StreamFn;
 }
 
-const registerProvider = (
-  models: ReturnType<typeof createModels>,
-  provider: ModelProvider,
-) => {
-  models.setProvider(
-    provider === "openai" ? openaiProvider() : anthropicProvider(),
-  );
-};
+const providerFactories = {
+  anthropic: anthropicProvider,
+  openai: openaiProvider,
+} satisfies Record<ModelProvider, () => unknown>;
 
 /**
- * The Pi runtime for a policy's `<provider>/<model>`. Pi resolves the model in
+ * The Pi runtime for a policy's typed model reference. Pi resolves the model in
  * its own catalog, so a model Pi does not know is unavailable before any turn.
  */
-export const piRuntime = (model: string, apiKey: Redacted.Redacted) =>
+export const piRuntime = (model: ModelRef, apiKey: Redacted.Redacted) =>
   Effect.gen(function* () {
-    const parsed = parseModel(model);
-    if (parsed === undefined)
-      return yield* new ModelUnavailable({
-        reason: `unsupported model ${model}`,
-      });
     const models = createModels();
-    registerProvider(models, parsed.provider);
-    const found = models.getModel(parsed.provider, parsed.name);
+    models.setProvider(providerFactories[model.provider]());
+    const found = models.getModel(model.provider, model.name);
     if (found === undefined)
       return yield* new ModelUnavailable({
-        reason: `Pi does not know the model ${model}`,
+        reason: `Pi does not know the model ${model.provider}/${model.name}`,
       });
     return {
       apiKey,
@@ -99,7 +93,9 @@ const transcript = (history: readonly Schema.Json[]) =>
 const isJson = Schema.is(Schema.Json);
 
 /** Pi messages as plain JSON, without the fields JSON cannot hold. */
-const toJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
+const toJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(Schema.Json)),
+);
 
 const text = (message: AssistantMessage) =>
   message.content
@@ -164,10 +160,13 @@ const runTurn = (
   options: { readonly systemPrompt: string; readonly tools: AgentTool[] },
 ) =>
   Effect.tryPromise({
-    catch: (cause) =>
-      new AgentFailure({
-        reason: cause instanceof Error ? cause.message : String(cause),
-      }),
+    catch: (cause) => {
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      return new AgentFailure({
+        reason,
+        transient: isTransientAgentError(reason),
+      });
+    },
     try: async (signal) => {
       const key = runtime.apiKey;
       const agent = new Agent({
@@ -182,14 +181,16 @@ const runTurn = (
         streamFn: runtime.stream,
         toolExecution: "sequential",
       });
-      signal.addEventListener(
-        "abort",
-        () => {
-          agent.abort();
-        },
-        { once: true },
-      );
-      await agent.continue();
+      const abort = () => {
+        agent.abort();
+      };
+      if (signal.aborted) throw new Error("repair turn aborted");
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        await agent.continue();
+      } finally {
+        signal.removeEventListener("abort", abort);
+      }
       return agent.state;
     },
   });
@@ -224,7 +225,10 @@ export const piAgent = (runtime: PiRuntime) =>
             tools: piTools(request.toolkit, services),
           });
           if (state.errorMessage !== undefined)
-            return yield* new AgentFailure({ reason: state.errorMessage });
+            return yield* new AgentFailure({
+              reason: state.errorMessage,
+              transient: isTransientAgentError(state.errorMessage),
+            });
           const answer = state.messages
             .slice(previous.length)
             .findLast(
@@ -234,12 +238,13 @@ export const piAgent = (runtime: PiRuntime) =>
           if (answer === undefined)
             return yield* new AgentFailure({
               reason: "the model returned no answer",
+              transient: true,
             });
           const added = yield* toJson(
             JSON.stringify(state.messages.slice(request.history.length)),
           ).pipe(Effect.orDie);
           return {
-            messages: Array.isArray(added) ? added : [added],
+            messages: added,
             text: text(answer),
             toolCalls: toolCalls(answer),
             truncated: answer.stopReason === "length",

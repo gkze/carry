@@ -11,20 +11,21 @@ import { Activity } from "effect/workflow";
 
 import type { Patch } from "@carry/domain/config";
 
-import { RefreshError } from "./errors";
+import { asGitFailure, RefreshError } from "./errors";
 import { RepairAgent } from "./repair-agent";
 import { opening } from "./repair-prompt";
 import { Turn } from "./repair-state";
 import type { NeedsRepair } from "./repair-state";
 import { repairTurn } from "./repair-turn";
 import { writeRepairLog } from "./report";
-import { asRefreshError } from "./run";
 import type { RunContext } from "./run";
 
 /** The terminal outcome of a repair loop before adoption. */
 export type RepairOutcome =
   | { readonly _tag: "NotConfigured"; readonly why: string }
-  | { readonly _tag: "Stopped"; readonly turn: Turn }
+  | { readonly _tag: "Finished"; readonly turn: Turn }
+  | { readonly _tag: "Declined"; readonly turn: Turn }
+  | { readonly _tag: "Failed"; readonly turn: Turn }
   | {
       readonly _tag: "Exhausted";
       readonly maxTurns: number;
@@ -44,40 +45,61 @@ export const repair = (context: RunContext, needs: NeedsRepair, patch: Patch) =>
     const prompt = yield* opening(needs.request);
     const turns: Turn[] = [];
     const history: Schema.Json[] = [];
-    for (let number = 1; number <= policy.maxTurns; number += 1) {
-      const previous = turns.at(-1);
-      const turn = yield* Activity.make({
-        error: RefreshError,
-        execute: asRefreshError(
-          repairTurn(context, {
-            agent: agent.value,
-            history: [...history],
-            opening: prompt,
-            patch,
-            ...(previous?.reminder === undefined
-              ? {}
-              : { reminder: previous.reminder }),
-            snapshot: previous?.snapshot ?? needs.snapshot,
-          }),
+    const runTurns = Effect.gen(function* () {
+      for (let number = 1; number <= policy.maxTurns; number += 1) {
+        const previous = turns.at(-1);
+        const turn = yield* Activity.make({
+          error: RefreshError,
+          execute: asGitFailure(
+            repairTurn(context, {
+              agent: agent.value,
+              history: [...history],
+              opening: prompt,
+              patch,
+              ...(previous?.reminder === undefined
+                ? {}
+                : { reminder: previous.reminder }),
+              snapshot: previous?.snapshot ?? needs.snapshot,
+            }),
+          ),
+          name: `repair/${patch.id}/${String(number)}`,
+          success: Turn,
+        });
+        turns.push(turn);
+        history.push(...turn.messages);
+        if (turn.state !== "working") {
+          switch (turn.state) {
+            case "finished": {
+              return { _tag: "Finished", turn } satisfies RepairOutcome;
+            }
+            case "declined": {
+              return { _tag: "Declined", turn } satisfies RepairOutcome;
+            }
+            case "failed": {
+              return { _tag: "Failed", turn } satisfies RepairOutcome;
+            }
+          }
+        }
+      }
+      const last = turns.at(-1);
+      return last === undefined
+        ? ({
+            _tag: "NotConfigured",
+            why: "no repair turns were allowed",
+          } satisfies RepairOutcome)
+        : ({
+            _tag: "Exhausted",
+            maxTurns: policy.maxTurns,
+            turn: last,
+          } satisfies RepairOutcome);
+    });
+    return yield* runTurns.pipe(
+      Effect.ensuring(
+        Effect.suspend(() =>
+          turns.length === 0
+            ? Effect.void
+            : writeRepairLog(context.payload, patch.id, turns),
         ),
-        name: `repair/${patch.id}/${String(number)}`,
-        success: Turn,
-      });
-      turns.push(turn);
-      history.push(...turn.messages);
-      yield* writeRepairLog(context.payload, patch.id, turns);
-      if (turn.state !== "working")
-        return { _tag: "Stopped", turn } satisfies RepairOutcome;
-    }
-    const last = turns.at(-1);
-    return last === undefined
-      ? ({
-          _tag: "NotConfigured",
-          why: "no repair turns were allowed",
-        } satisfies RepairOutcome)
-      : ({
-          _tag: "Exhausted",
-          maxTurns: policy.maxTurns,
-          turn: last,
-        } satisfies RepairOutcome);
+      ),
+    );
   });

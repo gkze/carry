@@ -11,13 +11,13 @@ import { Settlement } from "@carry/domain/settlement";
 import { prepareBase } from "./base";
 import type { BaseInput } from "./base";
 import { attemptCurrent } from "./current";
-import { InvalidPatch, PatchBlocked } from "./errors";
+import { InvalidPatch } from "./errors";
+import { droppedDependencyReason, unshippable } from "./hold";
 import { gatherContext } from "./repair-context";
 import { NeedsRepair } from "./repair-state";
 import { snapshotWorktree } from "./repair-turn";
-import { keep } from "./run";
+import { keep, workspace } from "./run";
 import type { RunContext } from "./run";
-import { workspace } from "./workspace";
 
 export const Step = Schema.Union([
   Schema.TaggedStruct("Settled", { settlement: Settlement }),
@@ -36,12 +36,10 @@ export const settle = (context: RunContext, input: BaseInput) =>
     const blocked = dependencies.find(
       (id) => input.settled.get(id)?._tag === "Dropped",
     );
-    if (blocked !== undefined) {
-      const reason = `requires ${blocked}, which is dropped`;
-      if (!patch.droppable)
-        return yield* new PatchBlocked({ patch: patch.id, reason });
-      return settled({ _tag: "Dropped", patch: patch.id, reason });
-    }
+    if (blocked !== undefined)
+      return settled(
+        yield* unshippable(patch, droppedDependencyReason(blocked)),
+      );
     const captured = context.capture.sources.find(
       (entry) => entry.patch === patch.id,
     );

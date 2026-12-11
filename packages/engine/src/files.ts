@@ -11,7 +11,7 @@ import { Effect, FileSystem, Result, Schema } from "effect";
 
 import { decodeConfig } from "@carry/domain/config";
 import type { CarryConfig } from "@carry/domain/config";
-import type { RunId } from "@carry/domain/identifiers";
+import type { PatchId, RunId } from "@carry/domain/identifiers";
 import { plan } from "@carry/domain/plan";
 import type { Plan } from "@carry/domain/plan";
 import { StackManifest } from "@carry/domain/settlement";
@@ -70,19 +70,35 @@ export const loadManifest = (file: string) =>
 
 const encodeManifest = Schema.encodeEffect(StackManifest);
 
-/** Write a manifest as indented JSON atomically, creating its directory. */
-export const writeManifest = (file: string, manifest: Manifest) =>
+/**
+ * Write `content` to `file` atomically via a unique sibling temp file, cleaning
+ * up the temp file if writing or renaming fails.
+ */
+export const writeFileAtomic = (file: string, content: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const encoded = yield* encodeManifest(manifest).pipe(Effect.orDie);
     yield* fs.makeDirectory(path.dirname(file), { recursive: true });
     const temp = `${file}.${randomUUID()}.tmp`;
-    yield* fs.writeFileString(
-      temp,
-      `${JSON.stringify(encoded, undefined, 2)}\n`,
+    yield* fs.writeFileString(temp, content).pipe(
+      Effect.andThen(fs.rename(temp, file)),
+      Effect.onError(() =>
+        fs.remove(temp, { force: true }).pipe(Effect.ignore),
+      ),
     );
-    yield* fs.rename(temp, file);
   });
+
+/** Write a manifest as indented JSON atomically, creating its directory. */
+export const writeManifest = (file: string, manifest: Manifest) =>
+  encodeManifest(manifest).pipe(
+    Effect.orDie,
+    Effect.flatMap((encoded) =>
+      writeFileAtomic(file, `${JSON.stringify(encoded, undefined, 2)}\n`).pipe(
+        Effect.mapError(
+          (cause) => new InputError({ path: file, reason: cause.message }),
+        ),
+      ),
+    ),
+  );
 
 /** The state directory: explicit, or `carry/` in the Git directory. */
 export const stateDirectory = (repository: string, explicit?: string) =>
@@ -98,6 +114,33 @@ export const stateDirectory = (repository: string, explicit?: string) =>
 /** The run journal shared by every run in a state directory. */
 export const journalPath = (state: string) => path.join(state, "journal.db");
 
+/** The directory holding every run's reports and manifests. */
+export const runsDirectory = (state: string) => path.join(state, "runs");
+
+/** The directory that holds one run's manifest and reports. */
+export const runDirectory = (state: string, run: string) =>
+  path.join(runsDirectory(state), run);
+
 /** Where a run's manifest is written inside a state directory. */
 export const manifestPath = (state: string, run: RunId) =>
-  path.join(state, "runs", run, "manifest.json");
+  path.join(runDirectory(state, run), "manifest.json");
+
+/** Where a run's incremental progress is written inside a state directory. */
+export const progressPath = (state: string, run: RunId) =>
+  path.join(runDirectory(state, run), "progress.json");
+
+/** Where a patch's repair turns are recorded inside a state directory. */
+export const repairLogPath = (state: string, run: RunId, patch: PatchId) =>
+  path.join(runDirectory(state, run), "repairs", `${patch}.json`);
+
+/** Where a run's configuration digest marker is written. */
+export const runMarkerPath = (state: string, run: string) =>
+  path.join(runDirectory(state, run), "config");
+
+/** The directory holding one run's linked worktrees. */
+export const worktreesDirectory = (state: string, run: string) =>
+  path.join(state, "worktrees", run);
+
+/** The content-keyed check cache file inside a state directory. */
+export const checkCachePath = (state: string) =>
+  path.join(state, "cache", "checks.json");

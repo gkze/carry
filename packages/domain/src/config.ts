@@ -10,7 +10,7 @@
  */
 import { createHash } from "node:crypto";
 
-import { Effect, Schema } from "effect";
+import { Effect, Schema, SchemaGetter } from "effect";
 
 import { BranchName, PatchId } from "./identifiers";
 
@@ -51,26 +51,46 @@ export type Patch = typeof Patch.Type;
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
 /** Supported model providers named in `repair.model`. */
-export const ModelProvider = Schema.Literals(["anthropic", "openai"]);
+export const modelProviders = ["anthropic", "openai"] as const;
+export const ModelProvider = Schema.Literals(modelProviders);
 export type ModelProvider = typeof ModelProvider.Type;
 
 /** A parsed `<provider>/<model>` reference. */
-export interface ModelRef {
-  readonly name: string;
-  readonly provider: ModelProvider;
-}
+export const ModelRef = Schema.Struct({
+  name: Schema.NonEmptyString,
+  provider: ModelProvider,
+});
+export type ModelRef = typeof ModelRef.Type;
 
-const modelPattern = /^(?<provider>anthropic|openai)\/(?<name>[\w.:-]+)$/u;
+const modelPattern = new RegExp(
+  `^(?<provider>${modelProviders.join("|")})/(?<name>[\\w.:-]+)$`,
+  "u",
+);
 
 /** Parse `<provider>/<model>` into its typed provider and model identifier. */
 export const parseModel = (model: string): ModelRef | undefined => {
   const match = modelPattern.exec(model);
-  const provider = match?.groups?.["provider"];
+  const rawProvider = match?.groups?.["provider"];
   const name = match?.groups?.["name"];
-  if ((provider !== "anthropic" && provider !== "openai") || name === undefined)
-    return undefined;
-  return { name, provider };
+  const provider = modelProviders.find((entry) => entry === rawProvider);
+  return provider === undefined || name === undefined
+    ? undefined
+    : { name, provider };
 };
+
+/** Wire `<provider>/<model>` string decoded once into a typed `ModelRef`. */
+export const ModelSpec = Schema.String.check(
+  Schema.isPattern(modelPattern),
+).pipe(
+  Schema.decodeTo(ModelRef, {
+    decode: SchemaGetter.transform(
+      (value) => parseModel(value) ?? { name: "", provider: modelProviders[0] },
+    ),
+    encode: SchemaGetter.transform(
+      ({ name, provider }) => `${provider}/${name}`,
+    ),
+  }),
+);
 
 /** The most model turns a repair attempt may take unless configured. */
 const defaultMaxTurns = 30;
@@ -91,7 +111,7 @@ export const RepairPolicy = Schema.Struct({
   maxTurns: PositiveInt.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(defaultMaxTurns)),
   ),
-  model: Schema.String.check(Schema.isPattern(modelPattern)),
+  model: ModelSpec,
 });
 export type RepairPolicy = typeof RepairPolicy.Type;
 
@@ -121,7 +141,7 @@ export const CheckPolicy = Schema.Struct({
     Schema.withDecodingDefaultKey(none<string>()),
   ),
   /** The most minutes one command may run before it is killed and fails. */
-  timeoutMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  timeoutMinutes: PositiveInt.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(defaultTimeoutMinutes)),
   ),
 });
@@ -133,11 +153,11 @@ const defaultBackups = 30;
 /** How much local run state and how many remote backups Carry keeps. */
 export const Retention = Schema.Struct({
   /** Remote `refs/carry/backups/*` refs kept, newest first. */
-  backups: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  backups: PositiveInt.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(defaultBackups)),
   ),
   /** Local runs (refs, worktrees, manifests) kept, newest first. */
-  runs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  runs: PositiveInt.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(defaultRuns)),
   ),
 });
@@ -188,6 +208,26 @@ export const decodeConfig = Schema.decodeUnknownEffect(
   { onExcessProperty: "error" },
 );
 
+const compareKeys = (
+  [left]: readonly [string, unknown],
+  [right]: readonly [string, unknown],
+) => {
+  if (left < right) return -1;
+  return left > right ? 1 : 0;
+};
+
+const canonicalize = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map((entry) => canonicalize(entry));
+  if (typeof value === "object" && value !== null)
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, entry]) => entry !== undefined)
+        .toSorted(compareKeys)
+        .map(([key, entry]) => [key, canonicalize(entry)]),
+    );
+  return value;
+};
+
 /**
  * A digest of the policy in a decoded configuration. A run is keyed by it as
  * well as its identity, and a manifest records it, so a stack computed under
@@ -199,12 +239,14 @@ export const configDigest = (config: CarryConfig) => {
   const { retention: _retention, ...policy } = config;
   return createHash("sha256")
     .update(
-      JSON.stringify({
-        ...policy,
-        patches: policy.patches.map(
-          ({ description: _description, ...patch }) => patch,
-        ),
-      }),
+      JSON.stringify(
+        canonicalize({
+          ...policy,
+          patches: policy.patches.map(
+            ({ description: _description, ...patch }) => patch,
+          ),
+        }),
+      ),
     )
     .digest("hex");
 };

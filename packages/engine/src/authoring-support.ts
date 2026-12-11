@@ -3,9 +3,10 @@
  * a configured patch and the plan, reading local patch branches, fetching
  * upstream, and choosing the base a new patch branch starts on.
  */
-import { Effect, Option, Result } from "effect";
+import { Effect, Result } from "effect";
 
 import type { CarryConfig, Patch } from "@carry/domain/config";
+import type { PatchId } from "@carry/domain/identifiers";
 import { plan as planPatches } from "@carry/domain/plan";
 import type { Plan } from "@carry/domain/plan";
 import { fetchRef, target } from "@carry/git/refs";
@@ -13,6 +14,7 @@ import type { Repository } from "@carry/git/repository";
 
 import { credentialOption, Credentials } from "./credentials";
 import { AuthoringError } from "./errors";
+import { headRef } from "./run";
 
 export { asGitFailure } from "./errors";
 export { patchMessage } from "./messages";
@@ -27,14 +29,14 @@ export const planned = (config: CarryConfig) => {
     : Effect.succeed(result.success);
 };
 
-export const configured = (config: CarryConfig, id: string) => {
+export const configured = (config: CarryConfig, id: PatchId) => {
   const patch = config.patches.find((entry) => entry.id === id);
   return patch === undefined
     ? fail(`no configured patch is named ${id}`)
     : Effect.succeed(patch);
 };
 
-export const branchRef = (patch: Patch) => `refs/heads/${patch.branch}`;
+export const branchRef = (patch: Patch) => headRef(patch.branch);
 
 export const fetchUpstream = (repository: Repository, config: CarryConfig) =>
   Effect.gen(function* () {
@@ -42,7 +44,7 @@ export const fetchUpstream = (repository: Repository, config: CarryConfig) =>
     const upstream = yield* fetchRef(repository, {
       ...(config.upstream.authenticate ? credentials : {}),
       into: "refs/carry/authoring/upstream",
-      ref: `refs/heads/${config.upstream.branch}`,
+      ref: headRef(config.upstream.branch),
       remote: config.upstream.url,
     });
     return (
@@ -55,10 +57,7 @@ export const fetchUpstream = (repository: Repository, config: CarryConfig) =>
 
 /** The local tip of each patch branch, or `undefined` when it is absent. */
 export const localTip = (repository: Repository, patch: Patch) =>
-  target(repository, branchRef(patch)).pipe(
-    Effect.option,
-    Effect.map(Option.getOrUndefined),
-  );
+  target(repository, branchRef(patch));
 
 export interface BaseRequest {
   readonly config: CarryConfig;

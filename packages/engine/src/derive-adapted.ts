@@ -19,7 +19,7 @@ import type { Identity } from "@carry/git/history";
 import { invalid, onDerivedBase } from "./derive-replay";
 import type { Deriving } from "./derive-replay";
 import { patchMessage } from "./messages";
-import { inScope } from "./repair-commit";
+import { adaptationReviewReason, inScope } from "./replay";
 import { carryIdentity } from "./run";
 
 const sameIdentity = (one: Identity, other: Identity) =>
@@ -77,11 +77,7 @@ export const checkAdapted = (
       base,
       settlement.commit,
     )).filter((file) => !inScope(allowed, context.config.regenerate, file));
-    if (outside.length > 0)
-      return yield* invalid(
-        `${patch.id}'s adaptation changes ${outside.join(", ")}, ` +
-          "which the patch does not",
-      );
-    if (patch.sensitive)
-      return yield* invalid(`${patch.id} is sensitive but shipped adapted`);
+    const review = adaptationReviewReason(context.config, patch, outside);
+    if (review !== undefined)
+      return yield* invalid(`${patch.id} cannot ship adapted: ${review}`);
   });

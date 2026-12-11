@@ -9,7 +9,11 @@
 import { Effect, Layer, Schema } from "effect";
 import { LanguageModel, Prompt } from "effect/ai";
 
-import { AgentFailure, RepairAgent } from "./repair-agent";
+import {
+  AgentFailure,
+  isTransientAgentError,
+  RepairAgent,
+} from "./repair-agent";
 import type { Opening, TurnResponse } from "./repair-agent";
 
 const PromptJson = Schema.toCodecJson(Prompt.Prompt);
@@ -91,7 +95,11 @@ export const effectAgent = Layer.effect(
             })
             .pipe(
               Effect.mapError(
-                (cause) => new AgentFailure({ reason: cause.message }),
+                (cause) =>
+                  new AgentFailure({
+                    reason: cause.message,
+                    transient: isTransientAgentError(cause.message),
+                  }),
               ),
             );
           const calls = response.toolCalls.map((call) => ({

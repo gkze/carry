@@ -5,6 +5,8 @@ export {
   configDigest,
   decodeConfig,
   ModelProvider,
+  ModelRef,
+  ModelSpec,
   parseModel,
   Patch,
   PositiveInt,
@@ -12,4 +14,5 @@ export {
   RepairPolicy,
   Retention,
 } from "@carry/domain/config";
-export type { ModelRef } from "@carry/domain/config";
+export { BranchName, PatchId, RunId, Sha } from "@carry/domain/identifiers";
+export { Settlement, StackManifest } from "@carry/domain/settlement";

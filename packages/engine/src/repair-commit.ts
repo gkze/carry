@@ -23,7 +23,7 @@ import type { Worktree } from "@carry/git/worktree";
 
 import { patchMessage } from "./messages";
 import type { NeedsRepair } from "./repair-state";
-import { rulesFor } from "./replay";
+import { adaptationReviewReason, inScope } from "./replay";
 import { committer, keep } from "./run";
 import type { RunContext } from "./run";
 import { checked } from "./steps";
@@ -44,13 +44,6 @@ export interface AdoptInput {
   readonly snapshot: Sha;
   readonly worktree: Worktree;
 }
-
-/** Paths an adapted revision may change and still ship. */
-export const inScope = (
-  allowed: readonly string[],
-  rules: Parameters<typeof rulesFor>[0],
-  file: string,
-) => allowed.includes(file) || rulesFor(rules, file).length > 0;
 
 export const adoptRepair = (context: RunContext, input: AdoptInput) =>
   Effect.gen(function* () {
@@ -86,20 +79,13 @@ export const adoptRepair = (context: RunContext, input: AdoptInput) =>
         reason: `the repair fails ${result.command.join(" ")}`,
       } satisfies Adoption;
     const allowed = yield* changedPaths(repository, needs.source);
-    const outside = changed
-      .filter((file) => !inScope(allowed, config.regenerate, file))
-      .join(", ");
-    if (outside.length > 0)
-      return {
-        _tag: "Adopted",
-        commit,
-        review: `the adaptation changes paths the patch does not: ${outside}`,
-      } satisfies Adoption;
-    if (patch.verify.length === 0 && config.verify.length === 0)
-      return {
-        _tag: "Adopted",
-        commit,
-        review: "no configured check covers the adaptation",
-      } satisfies Adoption;
-    return { _tag: "Adopted", commit } satisfies Adoption;
+    const outside = changed.filter(
+      (file) => !inScope(allowed, config.regenerate, file),
+    );
+    const review = adaptationReviewReason(config, patch, outside);
+    return {
+      _tag: "Adopted",
+      commit,
+      ...(review === undefined ? {} : { review }),
+    } satisfies Adoption;
   });

@@ -11,15 +11,15 @@ import type { Settlement } from "@carry/domain/settlement";
 
 import { assemble } from "./assemble";
 import { captureInputs } from "./capture";
-import { RefreshError } from "./errors";
-import { asRefreshError, Capture } from "./run";
+import { asGitFailure, RefreshError } from "./errors";
+import { Capture } from "./run";
 import type { RefreshPayload, RunContext } from "./run";
 
 /** Capture the run's inputs as a journaled activity. */
 export const captureActivity = (payload: RefreshPayload, planned: Plan) =>
   Activity.make({
     error: RefreshError,
-    execute: asRefreshError(captureInputs(payload, planned)),
+    execute: asGitFailure(captureInputs(payload, planned)),
     name: "capture",
     success: Capture,
   });
@@ -32,7 +32,7 @@ export const assembleActivity = (
 ) =>
   Activity.make({
     error: RefreshError,
-    execute: asRefreshError(assemble(context, planned, settlements)),
+    execute: asGitFailure(assemble(context, planned, settlements)),
     name: "assemble",
     success: StackManifest,
   });

@@ -1,6 +1,7 @@
 export {
   asGitFailure,
   AuthoringError,
+  CarryError,
   describeError,
   ForgeError,
   ForkAdvanced,
@@ -9,10 +10,13 @@ export {
   InvalidManifest,
   InvalidPatch,
   isCarryError,
+  MissingUpstream,
   ModelUnavailable,
   PatchBlocked,
   PromotionRejected,
+  RefreshError,
   RunInterrupted,
+  StackConflict,
+  StackRejected,
   StateConflict,
 } from "@carry/engine/errors";
-export type { CarryError, RefreshError } from "@carry/engine/errors";

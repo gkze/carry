@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { Effect, Redacted, Result, Schema } from "effect";
 
-import { Sha } from "@carry/domain/identifiers";
+import { RunId, Sha } from "@carry/domain/identifiers";
 import { RefTransaction } from "@carry/engine/transaction";
 import type { RefChange } from "@carry/engine/transaction";
 import { parseRemote } from "@carry/github/remote";
@@ -25,14 +25,15 @@ const repositories = await createRepositories();
 after(() => removeRepositories(repositories));
 
 await test("parses GitHub remotes on the configured host only", () => {
-  assert.deepEqual(
-    parseRemote("https://github.com/gkze/carry.git", "github.com"),
-    { name: "carry", owner: "gkze" },
-  );
-  assert.deepEqual(parseRemote("git@github.com:gkze/carry.git", "github.com"), {
-    name: "carry",
-    owner: "gkze",
-  });
+  for (const url of [
+    "https://github.com/gkze/carry.git",
+    "git@github.com:gkze/carry.git",
+    "git@GitHub.com:gkze/carry.git",
+  ])
+    assert.deepEqual(parseRemote(url, "github.com"), {
+      name: "carry",
+      owner: "gkze",
+    });
   assert.equal(
     parseRemote("https://example.com/gkze/carry", "github.com"),
     undefined,
@@ -274,7 +275,7 @@ const select = (requireAtomic: boolean) =>
       remote: repositories.fork,
       repository: repositories.checkout,
       requireAtomic,
-      run: "r1",
+      run: Schema.decodeUnknownSync(RunId)("r1"),
       serverUrl: "https://github.com",
       token: Redacted.make("secret"),
     }).pipe(

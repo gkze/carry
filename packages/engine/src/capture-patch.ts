@@ -7,7 +7,7 @@
 import { Effect } from "effect";
 
 import type { Patch } from "@carry/domain/config";
-import type { Sha } from "@carry/domain/identifiers";
+import type { PatchId, Sha } from "@carry/domain/identifiers";
 import type { Plan } from "@carry/domain/plan";
 import { patchIdTrailer } from "@carry/domain/trailers";
 import { isAncestor } from "@carry/git/history";
@@ -26,7 +26,7 @@ export const lineageProblem = (
   plan: Plan,
   { commits }: Lineage,
 ) => {
-  const allowed = new Set<string>([
+  const allowed = new Set<PatchId>([
     patch.id,
     ...(plan.closure.get(patch.id) ?? []),
   ]);

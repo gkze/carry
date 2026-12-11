@@ -54,7 +54,10 @@ export const failure = (message: string) => annotate("error", "Carry")(message);
 const abbreviation = 12;
 
 const cell = (text: string) =>
-  text.replaceAll("|", String.raw`\|`).replaceAll("\n", " ");
+  text
+    .replaceAll("|", String.raw`\|`)
+    .replaceAll("\r", "")
+    .replaceAll("\n", " ");
 
 const outcome = (settlement: Settlement) => {
   switch (settlement._tag) {
@@ -71,6 +74,17 @@ const outcome = (settlement: Settlement) => {
   }
 };
 
+const settlementTable = (settlements: readonly Settlement[]) => [
+  "| Patch | Outcome | Detail |",
+  "| --- | --- | --- |",
+  ...settlements.map(
+    (settlement) =>
+      `| ${settlement.patch} | ${settlement._tag} | ` +
+      `${cell(outcome(settlement))} |`,
+  ),
+  "",
+];
+
 /** A Markdown step summary of every settlement. */
 export const summary = (manifest: StackManifest) =>
   [
@@ -79,14 +93,7 @@ export const summary = (manifest: StackManifest) =>
     `Upstream \`${manifest.upstream.slice(0, abbreviation)}\` → stack ` +
       `\`${manifest.candidate.slice(0, abbreviation)}\``,
     "",
-    "| Patch | Outcome | Detail |",
-    "| --- | --- | --- |",
-    ...manifest.settlements.map(
-      (settlement) =>
-        `| ${settlement.patch} | ${settlement._tag} | ` +
-        `${cell(outcome(settlement))} |`,
-    ),
-    "",
+    ...settlementTable(manifest.settlements),
   ].join("\n");
 
 const patches = (manifest: StackManifest, tag: Settlement["_tag"]) =>
@@ -122,20 +129,9 @@ export const failureSummary = (
   [
     `## Carry run \`${run}\` failed`,
     "",
-    cell(reason),
+    reason,
     "",
-    ...(settlements.length === 0
-      ? []
-      : [
-          "| Patch | Outcome | Detail |",
-          "| --- | --- | --- |",
-          ...settlements.map(
-            (settlement) =>
-              `| ${settlement.patch} | ${settlement._tag} | ` +
-              `${cell(outcome(settlement))} |`,
-          ),
-          "",
-        ]),
+    ...(settlements.length === 0 ? [] : settlementTable(settlements)),
   ].join("\n");
 
 /**

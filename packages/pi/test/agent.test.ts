@@ -202,12 +202,18 @@ await test("a provider outage fails the run unrecorded, and a rerun resumes", as
 
 await test("a model Pi does not know is unavailable up front", async () => {
   const unknown = await Effect.runPromiseExit(
-    piRuntime("anthropic/no-such-model", Redacted.make("test")),
+    piRuntime(
+      { name: "no-such-model", provider: "anthropic" },
+      Redacted.make("test"),
+    ),
   );
   assert.ok(Exit.isFailure(unknown));
   assert.match(String(unknown.cause), /ModelUnavailable/u);
   const known = await Effect.runPromiseExit(
-    piRuntime("anthropic/claude-sonnet-4-5", Redacted.make("test")),
+    piRuntime(
+      { name: "claude-sonnet-4-5", provider: "anthropic" },
+      Redacted.make("test"),
+    ),
   );
   assert.ok(Exit.isSuccess(known));
 });

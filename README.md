@@ -201,17 +201,18 @@ Subpath exports: `@gkze/carry/program`, `@gkze/carry/files`,
 
 ```ts
 import * as BunServices from "@effect/platform-bun/BunServices";
+import { RunId } from "@gkze/carry/config";
 import { loadConfig } from "@gkze/carry/files";
 import { selectTransaction } from "@gkze/carry/github";
 import { publish, refresh } from "@gkze/carry/program";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 const program = Effect.gen(function* () {
   const loaded = yield* loadConfig(".carry/config.json");
   const refreshed = yield* refresh({
     config: loaded.config,
     repository: ".",
-    run: "nightly-1",
+    run: Schema.decodeUnknownSync(RunId)("nightly-1"),
   });
   const transaction = yield* selectTransaction({
     endpoint: "https://api.github.com/graphql",

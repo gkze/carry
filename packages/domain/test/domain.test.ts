@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { Effect, Exit, Result, Schema } from "effect";
 
-import { decodeConfig, Patch } from "@carry/domain/config";
+import { configDigest, decodeConfig, Patch } from "@carry/domain/config";
 import { PatchId } from "@carry/domain/identifiers";
 import { plan } from "@carry/domain/plan";
 import { checkCoverage, StackManifest } from "@carry/domain/settlement";
@@ -79,6 +79,29 @@ await test("configuration fills defaults and rejects unknown keys", () => {
     ),
   );
   assert.ok(Exit.isFailure(badBranch));
+
+  const withRepair = Effect.runSync(
+    decodeConfig(
+      JSON.stringify({ ...base, repair: { model: "anthropic/claude-sonnet" } }),
+    ),
+  );
+  assert.deepEqual(withRepair.repair?.model, {
+    name: "claude-sonnet",
+    provider: "anthropic",
+  });
+  const reordered = Effect.runSync(
+    decodeConfig(
+      JSON.stringify(
+        Object.fromEntries([
+          ["patches", [{ branch: "p/a", id: "a" }]],
+          ["version", 1],
+          ["upstream", { branch: "main", url: "https://example.com/u.git" }],
+          ["fork", { branch: "published", remote: "origin" }],
+        ]),
+      ),
+    ),
+  );
+  assert.equal(configDigest(decoded), configDigest(reordered));
 });
 
 await test("coverage rejects manifests that disagree with the plan", () => {

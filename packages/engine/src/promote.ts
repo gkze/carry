@@ -12,18 +12,21 @@
 import { Effect } from "effect";
 
 import type { Sha } from "@carry/domain/identifiers";
+import type { StackManifest } from "@carry/domain/settlement";
 import { commit as readCommit } from "@carry/git/history";
 
-import { ForkAdvanced } from "./errors";
+import { asGitFailure, ForkAdvanced, InvalidManifest } from "./errors";
 import { deriveCandidate } from "./promote-derive";
-import { asGitFailure, readInputs } from "./promote-inputs";
+import { readInputs } from "./promote-inputs";
 import type { PromoteInput } from "./promote-inputs";
 import {
   backupPrefix,
   backupRef,
   expiredBackups,
   plannedChanges,
+  trackedRefs,
 } from "./promote-refs";
+import { headRef } from "./run";
 import { RefTransaction } from "./transaction";
 import type { Guarantee, RefChange } from "./transaction";
 
@@ -39,6 +42,21 @@ export type Promotion =
       readonly refs: readonly RefChange[];
     };
 
+const checkPublished = (
+  manifest: Pick<StackManifest, "candidate" | "previous">,
+  found: Sha | undefined,
+) =>
+  found === manifest.previous || found === manifest.candidate
+    ? Effect.void
+    : Effect.fail(
+        new ForkAdvanced({
+          ...(manifest.previous === undefined
+            ? {}
+            : { expected: manifest.previous }),
+          ...(found === undefined ? {} : { found }),
+        }),
+      );
+
 /**
  * Publish `manifest`. The published branch must be where the refresh found it
  * or already at the candidate; refs already at their target are left alone, so
@@ -49,21 +67,23 @@ export const promote = (input: PromoteInput & { readonly state: string }) =>
   Effect.gen(function* () {
     const { config, manifest } = input;
     const { fetched, repository } = yield* readInputs(input);
-    const published = `refs/heads/${config.fork.branch}`;
+    const published = headRef(config.fork.branch);
+    yield* checkPublished(manifest, fetched.published);
+    const transaction = yield* RefTransaction;
+    const existing = yield* transaction.list(backupPrefix);
     if (
-      fetched.published !== manifest.previous &&
-      fetched.published !== manifest.candidate
+      transaction.guarantee === "atomic" &&
+      fetched.published === manifest.candidate &&
+      manifest.previous !== undefined &&
+      manifest.previous !== manifest.candidate &&
+      ![...existing.values()].includes(manifest.previous)
     )
-      return yield* new ForkAdvanced({
-        ...(manifest.previous === undefined
-          ? {}
-          : { expected: manifest.previous }),
-        ...(fetched.published === undefined
-          ? {}
-          : { found: fetched.published }),
+      return yield* new InvalidManifest({
+        reason:
+          `previous tip ${manifest.previous} is not verified ` +
+          "by the remote",
       });
     yield* deriveCandidate(repository, input.state, { ...input, fetched });
-    const transaction = yield* RefTransaction;
     /* A stack that reproduces the published one replaces nothing. */
     const backup =
       manifest.previous === undefined ||
@@ -74,27 +94,14 @@ export const promote = (input: PromoteInput & { readonly state: string }) =>
             (yield* readCommit(repository, manifest.previous)).committer
               .timestamp,
           );
-    const tracked = plannedChanges(input, new Map(), backup).map(
-      ({ ref }) => ref,
-    );
-    const current = yield* transaction.read([...new Set(tracked)]);
-    const found = current.get(published);
-    if (found !== manifest.previous && found !== manifest.candidate)
-      return yield* new ForkAdvanced({
-        ...(manifest.previous === undefined
-          ? {}
-          : { expected: manifest.previous }),
-        ...(found === undefined ? {} : { found }),
-      });
-    const pending = plannedChanges(input, current, backup).filter(
-      ({ ref, to }) => current.get(ref) !== to,
-    );
+    const current = yield* transaction.read(trackedRefs(input, backup));
+    yield* checkPublished(manifest, current.get(published));
+    const pending = plannedChanges(input, current, backup);
     if (pending.length === 0)
       return {
         _tag: "AlreadyPromoted",
         candidate: manifest.candidate,
       } satisfies Promotion;
-    const existing = yield* transaction.list(backupPrefix);
     const refs = [
       ...pending,
       ...expiredBackups(existing, backup, config.retention.backups),

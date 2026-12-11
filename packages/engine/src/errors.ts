@@ -177,17 +177,19 @@ export const asGitFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 /** Every expected failure a host can report. */
-export type CarryError =
-  | RefreshError
-  | AuthoringError
-  | ForgeError
-  | ForkAdvanced
-  | InputError
-  | InvalidManifest
-  | ModelUnavailable
-  | PromotionRejected
-  | RunInterrupted
-  | StateConflict;
+export const CarryError = Schema.Union([
+  RefreshError,
+  AuthoringError,
+  ForgeError,
+  ForkAdvanced,
+  InputError,
+  InvalidManifest,
+  ModelUnavailable,
+  PromotionRejected,
+  RunInterrupted,
+  StateConflict,
+]);
+export type CarryError = typeof CarryError.Type;
 
 /** Enough of an object name to recognise it in a message. */
 const abbreviation = 12;
@@ -262,29 +264,8 @@ export const describeError = (error: CarryError): string => {
   }
 };
 
-const carryErrorTags: Readonly<Record<CarryError["_tag"], true>> = {
-  AuthoringError: true,
-  ForgeError: true,
-  ForkAdvanced: true,
-  GitFailure: true,
-  InputError: true,
-  InvalidManifest: true,
-  InvalidPatch: true,
-  MissingUpstream: true,
-  ModelUnavailable: true,
-  PatchBlocked: true,
-  PlanError: true,
-  PromotionRejected: true,
-  RunInterrupted: true,
-  StackConflict: true,
-  StackRejected: true,
-  StateConflict: true,
-};
+const matchCarryError = Schema.is(CarryError);
 
 /** Whether a failure is one Carry expects and can describe. */
 export const isCarryError = <E>(error: E): error is Extract<E, CarryError> =>
-  typeof error === "object" &&
-  error !== null &&
-  "_tag" in error &&
-  typeof error._tag === "string" &&
-  Object.hasOwn(carryErrorTags, error._tag);
+  matchCarryError(error);

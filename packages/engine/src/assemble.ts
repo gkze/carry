@@ -17,6 +17,7 @@ import type { Settlement, StackManifest } from "@carry/domain/settlement";
 import { setRef } from "@carry/git/refs";
 
 import { build } from "./assemble-build";
+import type { Built } from "./assemble-build";
 import {
   conflictVictim,
   droppableShipped,
@@ -24,10 +25,9 @@ import {
 } from "./assemble-drop";
 import type { Dropping } from "./assemble-drop";
 import { StackConflict, StackRejected } from "./errors";
-import { runRef } from "./run";
+import { runRef, workspace } from "./run";
 import type { RunContext } from "./run";
 import { checked } from "./steps";
-import { workspace } from "./workspace";
 
 export const assemble = (
   context: RunContext,
@@ -89,35 +89,60 @@ export const assemble = (
       settlements = next;
       built = yield* build(context, worktree, settlements);
     }
-    let result = yield* stackChecks(built.tip);
-    if (result._tag === "Failed") {
-      const failure = result;
-      for (const candidate of droppableShipped(dropping, settlements)) {
-        const passed = yield* passing(
-          dropWithDependents(dropping, settlements, {
-            reason: `the stack fails ${failure.command.join(" ")} with it`,
-            victim: candidate.patch,
-          }),
-        );
-        if (passed !== undefined) {
-          ({ built, result, settlements } = passed);
-          break;
-        }
-      }
-      if (result._tag === "Failed")
-        return yield* new StackRejected({
-          command: failure.command,
-          exitCode: failure.exitCode,
-          output: failure.output,
-        });
-    }
-    yield* setRef(repository, runRef(payload.run, "candidate"), built.tip);
+    const initialCheck = yield* stackChecks(built.tip);
+    const final: {
+      readonly built: Extract<Built, { readonly _tag: "Built" }>;
+      readonly settlements: readonly Settlement[];
+    } =
+      initialCheck._tag === "Passed"
+        ? { built, settlements }
+        : yield* Effect.gen(function* () {
+            const failure = initialCheck;
+            const candidates = droppableShipped(dropping, settlements);
+            const findPassing = (
+              index: number,
+            ): Effect.Effect<
+              | {
+                  readonly built: Extract<Built, { readonly _tag: "Built" }>;
+                  readonly settlements: readonly Settlement[];
+                }
+              | undefined,
+              Effect.Error<ReturnType<typeof passing>>,
+              Effect.Services<ReturnType<typeof passing>>
+            > =>
+              Effect.gen(function* () {
+                const candidate = candidates[index];
+                if (candidate === undefined) return;
+                const passed = yield* passing(
+                  dropWithDependents(dropping, settlements, {
+                    reason:
+                      `the stack fails ${failure.command.join(" ")} ` +
+                      "with it",
+                    victim: candidate.patch,
+                  }),
+                );
+                return passed ?? (yield* findPassing(index + 1));
+              });
+            const recovered = yield* findPassing(0);
+            if (recovered === undefined)
+              return yield* new StackRejected({
+                command: failure.command,
+                exitCode: failure.exitCode,
+                output: failure.output,
+              });
+            return recovered;
+          });
+    yield* setRef(
+      repository,
+      runRef(payload.run, "candidate"),
+      final.built.tip,
+    );
     const manifest: StackManifest = {
-      candidate: built.tip,
+      candidate: final.built.tip,
       config: capture.config,
       run: payload.run,
-      settlements,
-      stack: built.stack,
+      settlements: final.settlements,
+      stack: final.built.stack,
       upstream: capture.upstream,
       version: manifestVersion,
       ...(capture.previous === undefined ? {} : { previous: capture.previous }),

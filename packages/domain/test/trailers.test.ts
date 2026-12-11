@@ -36,4 +36,10 @@ await test("rewrites trailers without touching the body", () => {
     withTrailers("fix\n", [{ key: "Patch-Id", value: "a" }]),
     "fix\n\nPatch-Id: a\n",
   );
+  const crlf = "fix\r\n\r\nbody\r\n\r\nPatch-Id: a\r\nPatch-Source: old\r\n";
+  assert.deepEqual(trailerValues(crlf, "Patch-Id"), ["a"]);
+  assert.equal(
+    withTrailers(crlf, [{ key: "Patch-Source", value: "new" }]),
+    "fix\n\nbody\n\nPatch-Id: a\nPatch-Source: new\n",
+  );
 });

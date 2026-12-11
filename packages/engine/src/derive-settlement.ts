@@ -17,7 +17,7 @@ import { commit as readCommit } from "@carry/git/history";
 import { checkAdapted, ownTip } from "./derive-adapted";
 import { invalid, onDerivedBase, replayed } from "./derive-replay";
 import type { Deriving } from "./derive-replay";
-import { publishedRevision } from "./hold";
+import { publishedRevision } from "./lineage";
 import { patchMessage } from "./messages";
 
 type Tagged<Tag extends Settlement["_tag"]> = Extract<

@@ -122,6 +122,33 @@ const io = <A>(run: () => Promise<A>) =>
     try: run,
   });
 
+const readBounded = async (target: string, limit: number) => {
+  const handle = await fs.open(target, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(limit + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential bounded read
+      const { bytesRead } = await handle.read(
+        buffer,
+        offset,
+        buffer.length - offset,
+        offset,
+      );
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    const truncated = offset > limit;
+    const content = new TextDecoder().decode(
+      buffer.subarray(0, truncated ? limit : offset),
+      { stream: truncated },
+    );
+    return { content, truncated };
+  } finally {
+    await handle.close();
+  }
+};
+
 export interface ToolScope {
   /** The patch's checks, run by `run_checks`. */
   readonly checks: readonly Command[];
@@ -153,11 +180,9 @@ export const repairHandlers = ({ checks, directory, policy }: ToolScope) =>
           ),
         read_file: ({ path: requested }) =>
           confine(directory, requested, "read").pipe(
-            Effect.flatMap((target) => io(() => fs.readFile(target, "utf8"))),
-            Effect.map((content) => ({
-              content: content.slice(0, readLimit),
-              truncated: content.length > readLimit,
-            })),
+            Effect.flatMap((target) =>
+              io(() => readBounded(target, readLimit)),
+            ),
           ),
         replace_in_file: ({ path: requested, replace, search }) =>
           Effect.gen(function* () {

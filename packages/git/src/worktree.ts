@@ -12,7 +12,13 @@ import * as Es from "es-git";
 import type { Sha } from "@carry/domain/identifiers";
 
 import type { Identity } from "./history";
-import { attempt, attemptAsync, toSha } from "./repository";
+import {
+  attempt,
+  attemptAsync,
+  isMissing,
+  toSha,
+  toSignature,
+} from "./repository";
 import type { Repository } from "./repository";
 
 /** Index entry flags hold the merge stage in bits 12 and 13. */
@@ -34,48 +40,55 @@ export const openWorktree = (
   repository: Repository,
   { at, directory, name }: { at: Sha; directory: string; name: string },
 ) =>
-  attemptAsync(`prepare ${directory}`, () =>
-    fs.mkdir(path.dirname(directory), { recursive: true }),
-  ).pipe(
-    Effect.andThen(
-      attempt(`open worktree ${name}`, () => {
-        if (repository.worktrees().includes(name)) {
-          const opened = Es.openRepositoryFromWorktree(
-            repository.findWorktree(name),
-          );
-          if (!opened.headDetached())
-            opened.setHeadDetached(opened.getCommit(at));
+  Effect.gen(function* () {
+    yield* attemptAsync(`prepare ${directory}`, () =>
+      fs.mkdir(path.dirname(directory), { recursive: true }),
+    );
+    const exists = yield* attempt(`open worktree ${name}`, () =>
+      repository.worktrees().includes(name),
+    );
+    if (exists) {
+      const opened = yield* attempt(`open worktree ${name}`, () => {
+        const existing = Es.openRepositoryFromWorktree(
+          repository.findWorktree(name),
+        );
+        if (!existing.headDetached())
+          existing.setHeadDetached(existing.getCommit(at));
+        repository.findBranch(name, "Local")?.delete();
+        return existing;
+      });
+      return { directory, repository: opened } satisfies Worktree;
+    }
+    /*
+     * Start the worktree on its own branch at `at`, so creating it never
+     * depends on the repository's HEAD, which may be unborn.
+     */
+    yield* attempt(`open worktree ${name}`, () => {
+      repository.createBranch(name, repository.getCommit(at), { force: true });
+    });
+    const created = yield* attempt(`open worktree ${name}`, () => {
+      const opened = Es.openRepositoryFromWorktree(
+        repository.worktree(name, directory, { refName: `refs/heads/${name}` }),
+      );
+      opened.setHeadDetached(opened.getCommit(at));
+      repository.findBranch(name, "Local")?.delete();
+      return opened;
+    }).pipe(
+      Effect.onError(() =>
+        attempt(`clean up branch ${name}`, () => {
           repository.findBranch(name, "Local")?.delete();
-          return opened;
-        }
-        /*
-         * Start the worktree on its own branch at `at`, so creating it never
-         * depends on the repository's HEAD, which may be unborn.
-         */
-        repository.createBranch(name, repository.getCommit(at), {
-          force: true,
-        });
-        try {
-          const created = Es.openRepositoryFromWorktree(
-            repository.worktree(name, directory, {
-              refName: `refs/heads/${name}`,
-            }),
-          );
-          created.setHeadDetached(created.getCommit(at));
-          repository.findBranch(name, "Local")?.delete();
-          return created;
-        } catch (error) {
-          try {
-            repository.findBranch(name, "Local")?.delete();
-          } catch {
-            /* Preserve the primary worktree creation error. */
-          }
-          throw error;
-        }
-      }),
-    ),
-    Effect.map((opened): Worktree => ({ directory, repository: opened })),
-  );
+        }).pipe(
+          Effect.tapError((cleanup) =>
+            Effect.logWarning(
+              `could not remove worktree branch ${name}: ${cleanup.message}`,
+            ),
+          ),
+          Effect.ignore,
+        ),
+      ),
+    );
+    return { directory, repository: created } satisfies Worktree;
+  });
 
 /** Discard every change and any operation in progress; detach at `at`. */
 export const reset = ({ repository }: Worktree, at: Sha) =>
@@ -144,19 +157,13 @@ export interface CommitSpec {
   readonly tree: string;
 }
 
-const signature = ({ email, name, timestamp }: Identity) => ({
-  email,
-  name,
-  timeOptions: { offset: 0, timestamp },
-});
-
 /** Commit `tree` on `parent`, then detach the worktree at the new commit. */
 export const commitTree = (worktree: Worktree, spec: CommitSpec) =>
   attempt("commit", () => {
     const { repository } = worktree;
     const id = repository.commit(repository.getTree(spec.tree), spec.message, {
-      author: signature(spec.author),
-      committer: signature(spec.committer),
+      author: toSignature(spec.author),
+      committer: toSignature(spec.committer),
       parents: [spec.parent],
     });
     repository.cleanupState();
@@ -198,13 +205,7 @@ export const conflictMarkers = (
         const text = await fs
           .readFile(path.join(directory, file), "utf8")
           .catch((error: unknown) => {
-            if (
-              typeof error === "object" &&
-              error !== null &&
-              "code" in error &&
-              error.code === "ENOENT"
-            )
-              return "";
+            if (isMissing(error)) return "";
             throw error;
           });
         return markerCount(text) > markerCount(blobText(repository, base, file))
@@ -221,25 +222,29 @@ export const restorePaths = (
   at: Sha,
   paths: readonly string[],
 ) =>
-  attemptAsync(`restore ${paths.join(", ")}`, async () => {
-    const tree = repository.getCommit(at).tree();
-    /*
-     * Paths are restored one at a time, in order: removing a file can be what
-     * makes room for a directory that a later path needs, so concurrent writes
-     * could fail or leave a different tree on disk.
-     */
-    /* oxlint-disable no-await-in-loop */
-    for (const file of paths) {
-      const target = path.join(directory, file);
-      const blob = tree.getPath(file)?.toObject(repository).peelToBlob();
-      if (blob === undefined) await fs.rm(target, { force: true });
-      else {
-        await fs.mkdir(path.dirname(target), { recursive: true });
-        await fs.writeFile(target, blob.content());
-      }
-    }
-    /* oxlint-enable no-await-in-loop */
-  });
+  attempt(`read tree at ${at}`, () => repository.getCommit(at).tree()).pipe(
+    Effect.flatMap((tree) =>
+      /*
+       * Paths are restored one at a time, in order: removing a file can be
+       * what makes room for a directory that a later path needs, so concurrent
+       * writes could fail or leave a different tree on disk.
+       */
+      Effect.forEach(
+        paths,
+        (file) =>
+          attemptAsync(`restore ${file}`, async () => {
+            const target = path.join(directory, file);
+            const blob = tree.getPath(file)?.toObject(repository).peelToBlob();
+            if (blob === undefined) await fs.rm(target, { force: true });
+            else {
+              await fs.mkdir(path.dirname(target), { recursive: true });
+              await fs.writeFile(target, blob.content());
+            }
+          }),
+        { concurrency: 1, discard: true },
+      ),
+    ),
+  );
 
 /** The names of the repository's linked worktrees. */
 export const worktreeNames = (repository: Repository) =>

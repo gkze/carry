@@ -8,6 +8,7 @@ import type { CarryConfig, Patch } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
 import { commit as readCommit } from "@carry/git/history";
 import { fetchRef } from "@carry/git/refs";
+import { isNotFoundGitError } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
 
 import { fail } from "./authoring-support";
@@ -34,7 +35,7 @@ export const ensureProposal = ({
   Effect.gen(function* () {
     const present = yield* readCommit(repository, proposal).pipe(
       Effect.as(true),
-      Effect.orElseSucceed(() => false),
+      Effect.catchIf(isNotFoundGitError, () => Effect.succeed(false)),
     );
     if (present) return;
     const fetched = yield* fetchRef(repository, {

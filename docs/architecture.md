@@ -244,8 +244,13 @@ Each workaround lives in one function in `@carry/git`:
   uses linked worktrees. A worktree is created on a branch Carry creates first
   (`refName` must be the full `refs/heads/…` name, or creation fails while HEAD
   is unborn), and removed with `prune`.
-- **Parents:** there is no parent accessor, so `parent` uses `^1` and a revision
-  walk to reject merges.
+- **Parents:** there is no parent accessor, so `singleParent` checks `^1` and
+  `^2` in O(1) to distinguish roots, single parents, and merges.
+- **Structured errors:** the bindings flatten every `git2::Error` into a plain
+  `GenericFailure` `Error` message, so
+  [`repository.ts`](../packages/git/src/repository.ts) decodes `git2-rs`'s
+  `; class=...; code=...` suffix with Effect Schema onto `GitError.gitClass` and
+  `GitError.gitCode`.
 - **Signatures:** the bindings return times without time zone offsets, so
   replayed author dates keep their instant but are written in UTC.
 

@@ -14,6 +14,7 @@ import { diffPaths, parent } from "@carry/git/history";
 import type { Worktree } from "@carry/git/worktree";
 
 import type { Built } from "./assemble-build";
+import { droppedDependencyReason } from "./hold";
 
 /** What assembly needs to know to leave patches out. */
 export interface Dropping {
@@ -37,26 +38,25 @@ export const dropWithDependents = (
   { patches, plan }: Dropping,
   settlements: readonly Settlement[],
   { reason, victim }: Drop,
-) => {
+): readonly Settlement[] | undefined => {
   const goes = (id: PatchId) =>
     id === victim || (plan.closure.get(id) ?? []).includes(victim);
-  const next: Settlement[] = [];
-  for (const settlement of settlements) {
-    if (isShipped(settlement) && goes(settlement.patch)) {
-      if (patches.get(settlement.patch)?.droppable !== true) return;
-      const proposal = proposalOf(settlement);
-      next.push({
-        _tag: "Dropped",
-        patch: settlement.patch,
-        reason:
-          settlement.patch === victim
-            ? reason
-            : `requires ${victim}, which is dropped`,
-        ...(proposal === undefined ? {} : { proposal }),
-      });
-    } else next.push(settlement);
-  }
-  return next;
+  const affected = settlements.filter(
+    (entry) => isShipped(entry) && goes(entry.patch),
+  );
+  if (affected.some((entry) => patches.get(entry.patch)?.droppable !== true))
+    return undefined;
+  return settlements.map((settlement): Settlement => {
+    if (!isShipped(settlement) || !goes(settlement.patch)) return settlement;
+    const proposal = proposalOf(settlement);
+    return {
+      _tag: "Dropped",
+      patch: settlement.patch,
+      reason:
+        settlement.patch === victim ? reason : droppedDependencyReason(victim),
+      ...(proposal === undefined ? {} : { proposal }),
+    };
+  });
 };
 
 /** The droppable shipped patches, latest first. */

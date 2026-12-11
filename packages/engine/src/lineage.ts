@@ -13,7 +13,8 @@ import {
   patchSourceTrailer,
   trailerValues,
 } from "@carry/domain/trailers";
-import { commit as readCommit, parent } from "@carry/git/history";
+import { commit as readCommit, singleParent } from "@carry/git/history";
+import { GitError } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
 
 export interface LineageCommit {
@@ -47,9 +48,11 @@ export const lineage = (repository: Repository, tip: Sha) =>
       const ids = trailerValues(message, patchIdTrailer);
       const [only] = ids;
       const patch = ids.length === 1 ? decodePatch(only) : Option.none();
-      if (Option.isNone(patch)) break;
-      const below = yield* parent(repository, at).pipe(Effect.option);
-      if (Option.isNone(below)) break;
+      if (Option.isNone(patch))
+        return { boundary: at, commits } satisfies Lineage;
+      const below = yield* singleParent(repository, at);
+      if (below._tag !== "Parent")
+        return { boundary: at, commits } satisfies Lineage;
       const [recorded] = trailerValues(message, patchSourceTrailer);
       const source = decodeSha(recorded);
       commits.push({
@@ -58,7 +61,31 @@ export const lineage = (repository: Repository, tip: Sha) =>
         patch: patch.value,
         ...(Option.isSome(source) ? { source: source.value } : {}),
       });
-      at = below.value;
+      at = below.sha;
     }
-    return { boundary: at, commits } satisfies Lineage;
+    return yield* new GitError({
+      operation: `walk patch lineage from ${tip}`,
+      reason:
+        `exceeded ${String(lineageLimit)} patch commits without ` +
+        "reaching a boundary",
+    });
   });
+
+/**
+ * The published stack's commit for a patch and the patch commit it was replayed
+ * from. Only the stack's own commits are read, however upstream's history
+ * changed underneath it.
+ */
+export const publishedRevision = (
+  repository: Repository,
+  previous: Sha,
+  patch: PatchId,
+) =>
+  lineage(repository, previous).pipe(
+    Effect.map(({ commits }) => {
+      const carried = commits.find((entry) => entry.patch === patch);
+      return carried === undefined
+        ? undefined
+        : { commit: carried.id, source: carried.source ?? carried.id };
+    }),
+  );

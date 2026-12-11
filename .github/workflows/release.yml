@@ -90,11 +90,10 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build and stamp @gkze/carry
+      - name: Stamp and build @gkze/carry
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          bun run build:npm
           cp README.md LICENSE packages/carry/
           VERSION="$VERSION" bun -e '
             const file = Bun.file("packages/carry/package.json");
@@ -102,6 +101,8 @@ jobs:
             pkg.version = process.env.VERSION;
             await Bun.write(file, `${JSON.stringify(pkg, null, 2)}\n`);
           '
+          bun run build:npm
+          test "$(bun packages/carry/dist/cli.js --version)" = "carry v$VERSION"
 
       - name: Publish to npm
         working-directory: packages/carry

@@ -11,7 +11,6 @@
  * stale or tampered cache can never change what ships.
  */
 import { createHash } from "node:crypto";
-import path from "node:path";
 
 import { Effect, FileSystem, Schema } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
@@ -20,6 +19,7 @@ import type { Command } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
 import { restorePaths } from "@carry/git/worktree";
 
+import { checkCachePath, writeFileAtomic } from "./files";
 import { rulesFor } from "./replay";
 import type { ReplayEnvironment, Regenerator } from "./replay";
 import { committer, keep } from "./run";
@@ -68,9 +68,6 @@ export const refreshReplay = (
 
 const CacheFile = Schema.Record(Schema.String, Schema.Literal(true));
 
-const cachePath = (context: RunContext) =>
-  path.join(context.payload.state, "cache", "checks.json");
-
 const cacheKey = (
   context: RunContext,
   commit: Sha,
@@ -95,17 +92,17 @@ const readCache = (file: string) =>
   );
 
 const recordPass = (file: string, key: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const cache = yield* readCache(file);
-    yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-    const temporary = `${file}.${String(process.pid)}.tmp`;
-    yield* fs.writeFileString(
-      temporary,
-      JSON.stringify({ ...cache, [key]: true }),
-    );
-    yield* fs.rename(temporary, file);
-  }).pipe(Effect.ignore);
+  readCache(file).pipe(
+    Effect.flatMap((cache) =>
+      writeFileAtomic(file, JSON.stringify({ ...cache, [key]: true })),
+    ),
+    Effect.tapError((error) =>
+      Effect.logWarning(
+        `could not update check cache ${file}: ${error.message}`,
+      ),
+    ),
+    Effect.ignore,
+  );
 
 /** Commands to run on a commit checked out in a directory. */
 export interface Checking {
@@ -124,7 +121,7 @@ export const checked = (
 ) =>
   Effect.gen(function* () {
     if (commands.length === 0) return { _tag: "Passed" } satisfies Verification;
-    const file = cachePath(context);
+    const file = checkCachePath(context.payload.state);
     const key = cacheKey(context, commit, commands);
     if ((yield* readCache(file))[key] === true)
       return { _tag: "Passed" } satisfies Verification;

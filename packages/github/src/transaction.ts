@@ -1,14 +1,7 @@
 /*
- * An atomic, leased ref transaction on GitHub. Objects are first pushed to
- * run-scoped staging refs; one `updateRefs` GraphQL mutation then moves every
- * ref, each requiring its expected value, and deletes the staging refs. GitHub
- * applies all of those updates or none.
- *
- * A reply is trusted only as far as it goes: an HTTP failure, GraphQL errors,
- * or a reply without the mutation's result fail the promotion, and after a
- * successful reply the refs are read back and must hold their new values. When
- * the mutation fails, the staging refs are deleted so no run leaves them on
- * the fork.
+ * Atomic, leased ref transaction on GitHub: push objects to run-scoped staging
+ * refs, move every ref with `beforeOid` leases in one `updateRefs` mutation,
+ * read refs back to confirm, and delete staging refs either way.
  */
 import { Effect, Exit, Option, Redacted, Schema } from "effect";
 
@@ -19,6 +12,7 @@ import type { RefChange } from "@carry/engine/transaction";
 import { push } from "@carry/git/refs";
 import { open, tokenCredential } from "@carry/git/repository";
 
+import { isForgeReplyError } from "./remote";
 import type { GitHubRepository } from "./remote";
 
 /** The length of a SHA-1 object name in hexadecimal digits. */
@@ -31,6 +25,7 @@ export interface GraphQLRequest {
   readonly body: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly method: "POST";
+  readonly signal?: AbortSignal;
 }
 
 /** The part of `fetch` the transaction uses; tests substitute it. */
@@ -57,16 +52,21 @@ export interface GitHubOptions {
   readonly token: Redacted.Redacted;
 }
 
+const Oid = Schema.Struct({ oid: Sha });
+
 const Reply = Schema.Struct({
   data: Schema.optionalKey(Schema.Unknown),
   errors: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ message: Schema.String })),
+    Schema.Array(
+      Schema.Struct({
+        message: Schema.String,
+        type: Schema.optionalKey(Schema.String),
+      }),
+    ),
   ),
 });
 
-const RefTarget = Schema.NullOr(
-  Schema.Struct({ target: Schema.Struct({ oid: Sha }) }),
-);
+const RefTarget = Schema.NullOr(Schema.Struct({ target: Oid }));
 
 const RefsData = Schema.Struct({
   repository: Schema.Struct({
@@ -92,7 +92,7 @@ const graphql = (
     const send: Send = options.send ?? ((url, request) => fetch(url, request));
     const raw = yield* Effect.tryPromise({
       catch: forgeFailure,
-      try: async () => {
+      try: async (signal) => {
         const response = await send(options.endpoint, {
           body: JSON.stringify({ query, variables }),
           headers: {
@@ -100,6 +100,7 @@ const graphql = (
             "content-type": "application/json",
           },
           method: "POST",
+          signal,
         });
         if (!response.ok)
           throw new Error(`GitHub answered HTTP ${String(response.status)}`);
@@ -169,20 +170,16 @@ const MutationData = Schema.Struct({
 /** The most refs one page of a listing returns. */
 const pageSize = 100;
 
-const RefNode = Schema.Struct({
-  name: Schema.String,
-  target: Schema.Struct({ oid: Sha }),
+const RefNode = Schema.Struct({ name: Schema.String, target: Oid });
+
+const PageInfo = Schema.Struct({
+  endCursor: Schema.NullOr(Schema.String),
+  hasNextPage: Schema.Boolean,
 });
 
 const RefPage = Schema.Struct({
   repository: Schema.Struct({
-    refs: Schema.Struct({
-      nodes: Schema.Array(RefNode),
-      pageInfo: Schema.Struct({
-        endCursor: Schema.NullOr(Schema.String),
-        hasNextPage: Schema.Boolean,
-      }),
-    }),
+    refs: Schema.Struct({ nodes: Schema.Array(RefNode), pageInfo: PageInfo }),
   }),
 });
 
@@ -215,14 +212,19 @@ const listRefs = (options: GitHubOptions, prefix: string) =>
       for (const node of page.repository.refs.nodes)
         values.set(`${prefix}${node.name}`, node.target.oid);
       const { endCursor, hasNextPage } = page.repository.refs.pageInfo;
-      if (!hasNextPage || endCursor === null) return values;
+      if (!hasNextPage) return values;
+      if (endCursor === null)
+        return yield* new ForgeError({
+          reason: `GitHub returned hasNextPage without endCursor for ${prefix}`,
+        });
       after = Option.some(endCursor);
     }
   });
 
 export const github = (options: GitHubOptions) => {
   const { name, owner } = options.target;
-  const remote = `${options.serverUrl}/${owner}/${name}.git`;
+  const serverUrl = options.serverUrl.replace(/\/+$/u, "");
+  const remote = `${serverUrl}/${owner}/${name}.git`;
   const credential = tokenCredential(options.token);
   const apply = (changes: readonly RefChange[]) =>
     Effect.gen(function* () {
@@ -249,7 +251,9 @@ export const github = (options: GitHubOptions) => {
           { input: { refUpdates, repositoryId: id } },
         );
         if (reply.errors !== undefined && reply.errors.length > 0)
-          return yield* new PromotionRejected({ reason: errorsOf(reply) });
+          return yield* isForgeReplyError(reply.errors)
+            ? new ForgeError({ reason: errorsOf(reply) })
+            : new PromotionRejected({ reason: errorsOf(reply) });
         yield* Schema.decodeUnknownEffect(MutationData)(reply.data).pipe(
           Effect.mapError(
             () =>

@@ -7,7 +7,7 @@
  */
 import { Effect } from "effect";
 
-import type { Regeneration } from "@carry/domain/config";
+import type { CarryConfig, Patch, Regeneration } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
 import { commit as readCommit } from "@carry/git/history";
 import type { Identity } from "@carry/git/history";
@@ -64,6 +64,33 @@ export const rulesFor = (rules: readonly Regeneration[], file: string) =>
   rules.filter(({ paths }) =>
     paths.some((pattern) => matchesPath(pattern, file)),
   );
+
+/** Paths an adapted revision may change and still ship without review. */
+export const inScope = (
+  allowed: readonly string[],
+  rules: readonly Regeneration[],
+  file: string,
+) => allowed.includes(file) || rulesFor(rules, file).length > 0;
+
+/**
+ * Why an adapted revision must wait for human review rather than ship directly,
+ * or `undefined` when it is permitted to ship. Enforced identically during
+ * repair adoption and zero-trust promotion verification.
+ */
+export const adaptationReviewReason = (
+  config: Pick<CarryConfig, "verify">,
+  patch: Pick<Patch, "sensitive" | "verify">,
+  outside: readonly string[],
+): string | undefined => {
+  if (outside.length > 0) {
+    const files = outside.join(", ");
+    return `the adaptation changes paths the patch does not: ${files}`;
+  }
+  if (patch.verify.length === 0 && config.verify.length === 0)
+    return "no configured check covers the adaptation";
+  if (patch.sensitive) return "the patch is sensitive";
+  return undefined;
+};
 
 /**
  * Replay `commit`'s change onto `base`, keeping its author. A conflict the

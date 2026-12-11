@@ -163,13 +163,13 @@ await test("one process holds a state directory, and runs keep their policy", as
   assert.ok(Exit.isSuccess(stale));
 
   const run1 = runId("guarded");
-  assert.ok(
-    Exit.isSuccess(await Effect.runPromiseExit(claimRun(state, run1, "a"))),
-  );
-  assert.ok(
-    Exit.isSuccess(await Effect.runPromiseExit(claimRun(state, run1, "a"))),
-  );
-  const reused = await Effect.runPromiseExit(claimRun(state, run1, "b"));
+  const claim = (digest: string) =>
+    Effect.runPromiseExit(
+      claimRun(state, run1, digest).pipe(Effect.provide(BunServices.layer)),
+    );
+  assert.ok(Exit.isSuccess(await claim("a")));
+  assert.ok(Exit.isSuccess(await claim("a")));
+  const reused = await claim("b");
   assert.ok(Exit.isFailure(reused));
   assert.match(String(reused.cause), /another configuration/u);
 });

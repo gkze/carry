@@ -7,7 +7,8 @@
 import { Effect, Layer } from "effect";
 import type { Redacted } from "effect";
 
-import { PromotionRejected } from "@carry/engine/errors";
+import type { RunId } from "@carry/domain/identifiers";
+import { asGitFailure, PromotionRejected } from "@carry/engine/errors";
 import { direct, RefTransaction } from "@carry/engine/transaction";
 import { open, remoteUrl, tokenCredential } from "@carry/git/repository";
 
@@ -22,7 +23,7 @@ export interface Selection {
   readonly repository: string;
   /** Refuse the non-atomic direct push instead of falling back to it. */
   readonly requireAtomic?: boolean;
-  readonly run: string;
+  readonly run: RunId;
   readonly serverUrl: string;
   readonly token?: Redacted.Redacted;
 }
@@ -36,9 +37,9 @@ export const selectTransaction = (selection: Selection) =>
         }),
       try: () => new URL(selection.serverUrl),
     });
-    const url = yield* remoteUrl(
-      yield* open(selection.repository),
-      selection.remote,
+    const url = yield* open(selection.repository).pipe(
+      Effect.flatMap((repository) => remoteUrl(repository, selection.remote)),
+      asGitFailure,
     );
     const target = parseRemote(url, hostname);
     const { token } = selection;

@@ -12,7 +12,7 @@ import { Context, Effect } from "effect";
 import type { Sha } from "@carry/domain/identifiers";
 import { fetchPattern, fetchRef, push } from "@carry/git/refs";
 import { open } from "@carry/git/repository";
-import type { Credential, GitError } from "@carry/git/repository";
+import type { Credential, GitError, Repository } from "@carry/git/repository";
 
 import { PromotionRejected } from "./errors";
 import type { ForgeError } from "./errors";
@@ -58,9 +58,8 @@ export interface DirectOptions {
 export const direct = (options: DirectOptions) => {
   const credential =
     options.credential === undefined ? {} : { credential: options.credential };
-  const read = (refs: readonly string[]) =>
+  const readFrom = (repository: Repository, refs: readonly string[]) =>
     Effect.gen(function* () {
-      const repository = yield* open(options.repository);
       const values = new Map<string, Sha>();
       for (const [index, ref] of refs.entries()) {
         const value = yield* fetchRef(repository, {
@@ -73,11 +72,19 @@ export const direct = (options: DirectOptions) => {
       }
       return values;
     });
+  const read = (refs: readonly string[]) =>
+    open(options.repository).pipe(
+      Effect.flatMap((repository) => readFrom(repository, refs)),
+    );
   return RefTransaction.of({
     apply: (changes) =>
       Effect.gen(function* () {
         if (changes.length === 0) return;
-        const current = yield* read(changes.map(({ ref }) => ref));
+        const repository = yield* open(options.repository);
+        const current = yield* readFrom(
+          repository,
+          changes.map(({ ref }) => ref),
+        );
         const stale = changes.filter(
           ({ expected, ref }) => current.get(ref) !== expected,
         );
@@ -87,7 +94,6 @@ export const direct = (options: DirectOptions) => {
               .map(({ ref }) => ref)
               .join(", ")}`,
           });
-        const repository = yield* open(options.repository);
         yield* push(repository, {
           ...credential,
           remote: options.remote,

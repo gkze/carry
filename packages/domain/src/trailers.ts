@@ -20,7 +20,10 @@ export interface Trailer {
 const trailerLine = /^(?<key>[A-Za-z0-9][A-Za-z0-9-]*): (?<value>\S.*)$/u;
 
 const paragraphs = (message: string) =>
-  message.replace(/\s+$/u, "").split(/\n[ \t]*\n/u);
+  message
+    .replaceAll("\r\n", "\n")
+    .replace(/\s+$/u, "")
+    .split(/\n[ \t]*\n/u);
 
 const parseBlock = (paragraph: string): readonly Trailer[] | undefined => {
   const parsed: Trailer[] = [];

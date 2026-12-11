@@ -14,7 +14,6 @@
   "dependencies": {
     "@carry/domain": "workspace:*",
     "@carry/engine": "workspace:*",
-    "@carry/git": "workspace:*",
     "@carry/github": "workspace:*",
     "@carry/models": "workspace:*",
     "@effect/platform-bun": "catalog:",
