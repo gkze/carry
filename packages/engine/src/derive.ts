@@ -1,0 +1,104 @@
+/*
+ * Promotion's independent derivation of a manifest. Refresh runs repository
+ * code (checks, regeneration commands, a repair agent's edits) that could
+ * rewrite its worktrees, refs, or manifest. Promotion runs none of it: it
+ * fetches upstream and the patch branches itself and replays every commit it
+ * will publish, requiring the result to match the manifest object for object.
+ *
+ * What promotion cannot re-derive it bounds instead. An adapted revision must
+ * sit on its derived base, carry its patch's message and author, and change
+ * only paths the patch already changes or a regeneration rule covers. Paths a
+ * regeneration command rewrote are taken as the refresh wrote them, and only
+ * where a replay actually conflicted in a path a rule covers. Checks are the
+ * refresh's attestation; promotion cannot re-run them without running
+ * repository code.
+ */
+import { Effect } from "effect";
+
+import { isShipped, proposalOf } from "@carry/domain/settlement";
+import type { StackManifest } from "@carry/domain/settlement";
+import { isAncestor } from "@carry/git/history";
+
+import { deriving, invalid, replayed } from "./derive-replay";
+import type { Derivation, Deriving } from "./derive-replay";
+import { checkSettlement } from "./derive-settlement";
+import { lineage } from "./lineage";
+import { stackMessage } from "./messages";
+
+export type { Derivation, Fetched } from "./derive-replay";
+
+/** The candidate must be upstream plus the listed stack, each replayed. */
+const checkStack = (context: Deriving) =>
+  Effect.gen(function* () {
+    const { manifest, settled } = context;
+    const { boundary, commits } = yield* lineage(
+      context.worktree.repository,
+      manifest.candidate,
+    );
+    const walked = commits.toReversed();
+    if (
+      boundary !== manifest.upstream ||
+      walked.map(({ id }) => id).join(",") !==
+        manifest.stack.map(({ commit }) => commit).join(",")
+    )
+      return yield* invalid(
+        "the candidate is not upstream plus the listed stack",
+      );
+    let tip = manifest.upstream;
+    for (const entry of manifest.stack) {
+      const settlement = settled.get(entry.patch);
+      if (settlement === undefined || !isShipped(settlement))
+        return yield* invalid(
+          `the stack lists ${entry.patch}, which is not shipped`,
+        );
+      const derived = yield* replayed(context, {
+        allowed: entry.regenerated ?? [],
+        base: tip,
+        claimed: entry.commit,
+        commit: settlement.commit,
+        message: stackMessage(settlement.commit),
+      });
+      if (derived !== entry.commit)
+        return yield* invalid(
+          `${entry.commit} is not ${entry.patch} replayed onto the stack`,
+        );
+      tip = entry.commit;
+    }
+  });
+
+export const derive = (input: Derivation) =>
+  Effect.gen(function* () {
+    const { config, fetched, manifest, worktree } = input;
+    if (
+      !(yield* isAncestor(
+        worktree.repository,
+        manifest.upstream,
+        fetched.upstream,
+      ))
+    )
+      return yield* invalid(
+        `upstream ${manifest.upstream} is not in the history of ` +
+          `${config.upstream.url} ${config.upstream.branch}`,
+      );
+    const context = yield* deriving(input);
+    for (const settlement of manifest.settlements)
+      yield* checkSettlement(context, settlement);
+    yield* checkStack(context);
+  });
+
+/** Every commit a manifest names, for transferring it between machines. */
+export const manifestCommits = (manifest: StackManifest) => [
+  ...new Set([
+    manifest.candidate,
+    manifest.upstream,
+    ...(manifest.previous === undefined ? [] : [manifest.previous]),
+    ...manifest.stack.map(({ commit }) => commit),
+    ...manifest.settlements.flatMap((entry) => {
+      const proposed = proposalOf(entry);
+      return [
+        ...(isShipped(entry) ? [entry.commit, entry.source] : []),
+        ...(proposed === undefined ? [] : [proposed]),
+      ];
+    }),
+  ]),
+];

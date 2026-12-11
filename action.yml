@@ -1,0 +1,114 @@
+name: Carry
+description:
+  Carry a fork's patch stack onto its upstream, or publish a refreshed stack.
+author: gkze
+branding:
+  icon: git-pull-request
+  color: purple
+
+inputs:
+  command:
+    description:
+      "`refresh` computes a new stack and its manifest; `promote` publishes a
+      manifest."
+    required: true
+  config:
+    description: The Carry configuration, relative to `repository`.
+    default: .carry/config.json
+  repository:
+    description: >-
+      The fork checkout Carry operates in. Check it out with
+      `persist-credentials: false` and enough history to resolve its patches.
+    default: ${{ github.workspace }}
+  run:
+    description: >-
+      The run identity. Defaults to the workflow run ID and attempt. A journal
+      resumes only in the checkout that wrote it.
+    default: ""
+  state:
+    description:
+      Journal and worktree directory. Defaults to `carry/` inside the checkout's
+      Git directory.
+    default: ""
+  manifest:
+    description: "`promote` only: the manifest a refresh wrote."
+    default: ""
+  token:
+    description: >-
+      `refresh`: a token that may read the fork's branches (and upstream, when
+      the configuration sets `upstream.authenticate`). `promote`: a token that
+      may push the fork's branches and refs. Give `refresh` a read-only token.
+    default: ""
+  transfer:
+    description: >-
+      `promote` only: the transfer repository a `refresh` in another job wrote
+      (its `transfer` output, uploaded and downloaded as an artifact).
+    default: ""
+  require-atomic:
+    description: >-
+      `promote` only: fail instead of falling back to a non-atomic push when the
+      fork is not on this GitHub server or no token is given.
+    default: "true"
+
+outputs:
+  candidate:
+    description: The stack's tip commit.
+    value: ${{ steps.carry.outputs.candidate }}
+  manifest:
+    description: "`refresh`: the manifest file to pass to `promote`."
+    value: ${{ steps.carry.outputs.manifest }}
+  transfer:
+    description: >-
+      `refresh`: a bare repository holding the manifest's commits, for a
+      `promote` in another job.
+    value: ${{ steps.carry.outputs.transfer }}
+  run:
+    description: "`refresh`: the run identity used."
+    value: ${{ steps.carry.outputs.run }}
+  adapted:
+    description: "`refresh`: comma-separated patches a repair engine adapted."
+    value: ${{ steps.carry.outputs.adapted }}
+  held:
+    description:
+      "`refresh`: comma-separated patches that shipped their published revision."
+    value: ${{ steps.carry.outputs.held }}
+  dropped:
+    description: "`refresh`: comma-separated patches left out of the stack."
+    value: ${{ steps.carry.outputs.dropped }}
+  promotion:
+    description: "`promote`: `Promoted` or `AlreadyPromoted`."
+    value: ${{ steps.carry.outputs.promotion }}
+  guarantee:
+    description:
+      "`promote`: `atomic`, `checked` (non-atomic push), or `unchanged`."
+    value: ${{ steps.carry.outputs.guarantee }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version-file: ${{ github.action_path }}/package.json
+
+    - name: Install Carry
+      shell: bash
+      env:
+        CARRY_CONFIG: ${{ inputs.config }}
+        CARRY_REPOSITORY: ${{ inputs.repository }}
+      run: bun "$GITHUB_ACTION_PATH/apps/github-action/src/install.ts"
+
+    - name: Run Carry
+      id: carry
+      shell: bash
+      env:
+        CARRY_COMMAND: ${{ inputs.command }}
+        CARRY_CONFIG: ${{ inputs.config }}
+        CARRY_MANIFEST: ${{ inputs.manifest }}
+        CARRY_REPOSITORY: ${{ inputs.repository }}
+        CARRY_REQUIRE_ATOMIC: ${{ inputs.require-atomic }}
+        CARRY_RUN: ${{ inputs.run }}
+        CARRY_STATE: ${{ inputs.state }}
+        CARRY_TOKEN: ${{ inputs.token }}
+        CARRY_TRANSFER: ${{ inputs.transfer }}
+      run: bun "$GITHUB_ACTION_PATH/apps/github-action/src/main.ts"

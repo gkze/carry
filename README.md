@@ -1,0 +1,270 @@
+# Carry
+
+[![CI](https://github.com/gkze/carry/actions/workflows/check.yml/badge.svg)](https://github.com/gkze/carry/actions/workflows/check.yml)
+[![Release](https://img.shields.io/github/v/release/gkze/carry?display_name=tag&sort=semver)](https://github.com/gkze/carry/releases)
+[![npm](https://img.shields.io/npm/v/@gkze/carry)](https://www.npmjs.com/package/@gkze/carry)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Bun](https://img.shields.io/badge/runtime-Bun-f9f1e1.svg?logo=bun&logoColor=black)](https://bun.sh)
+[![Effect](https://img.shields.io/badge/built%20with-Effect-111827.svg)](https://effect.website)
+
+**Keep a fork's patch stack cleanly applied to its upstream.**
+
+Carry replays each patch onto the latest upstream in dependency order, verifies
+it, hands broken patches to a confined repair agent, and publishes the resulting
+stack through a separate, zero-trust, leased atomic promotion.
+
+See [docs/architecture.md](docs/architecture.md) for the full design, decisions,
+and non-goals.
+
+---
+
+## Why Carry
+
+- **Zero-trust two-job separation:** `refresh` runs untrusted repository checks
+  and repair agents with a read-only token; `promote` runs no repository code,
+  re-derives every commit from upstream + patch branches, and holds the only
+  write token.
+- **Atomic, leased GitHub promotion:** Stages objects under
+  `refs/carry/staging/<run>/*` and moves every ref in one GraphQL `updateRefs`
+  mutation with `beforeOid` leases (fails closed unless
+  `require-atomic: false`).
+- **Durable resume:** Powered by Effect Workflows in SQLite. Each step and
+  repair turn is journaled; outages stop unrecorded so rerunning resumes from
+  the interrupted step.
+- **Confined repair agents:** Supports Effect AI (default) or optional Pi
+  (`repair.harness: "pi"`), with worktree-confined tools (`O_NOFOLLOW`, `.git`
+  blocked) and review gates on `carry/review/<id>`.
+- **Zero `git` subprocesses:** Reaches repositories strictly through libgit2 via
+  [es-git](https://github.com/toss/es-git).
+
+---
+
+## How it works
+
+### Branches
+
+| Branch           | Holds                                                    | Moved by               |
+| ---------------- | -------------------------------------------------------- | ---------------------- |
+| Control (`main`) | `.carry/config.json` and workflows                       | People                 |
+| One per patch    | Upstream, the patch's dependencies, and one patch commit | People, then promotion |
+| Published        | Upstream plus every shipped patch, in dependency order   | Promotion only         |
+
+Every patch commit carries a `Patch-Id: <id>` trailer; stack commits also carry
+`Patch-Source: <sha>`. The published branch is rebuilt from upstream on every
+run, so it never needs a merge and a failed run leaves it untouched.
+
+### Settlements
+
+| Settlement | Meaning                                                                              |
+| ---------- | ------------------------------------------------------------------------------------ |
+| `Accepted` | Current revision applied and passed its checks.                                      |
+| `Adapted`  | Repair engine adapted the current revision and Carry re-checked it.                  |
+| `Held`     | Previously published revision ships instead; review-gated adaptations wait on a ref. |
+| `Dropped`  | A `droppable` patch (or one depending on it) is left out.                            |
+
+Adaptations wait on `carry/review/<id>` instead of shipping when a patch is
+`sensitive`, touches files outside its original paths, or has no check covering
+it.
+
+---
+
+## Quick start
+
+### 1. Configure `.carry/config.json` (on your control branch)
+
+```json
+{
+  "version": 1,
+  "upstream": {
+    "url": "https://github.com/owner/project.git",
+    "branch": "main"
+  },
+  "fork": { "remote": "origin", "branch": "carry/published" },
+  "patches": [
+    {
+      "id": "theme",
+      "branch": "carry/patches/theme",
+      "description": "Adds the Catppuccin theme.",
+      "verify": [["bun", "test", "test/theme.test.ts"]]
+    },
+    {
+      "id": "theme-picker",
+      "branch": "carry/patches/theme-picker",
+      "requires": ["theme"],
+      "droppable": true
+    }
+  ],
+  "verify": [
+    ["bun", "install", "--frozen-lockfile"],
+    ["bun", "run", "check"]
+  ]
+}
+```
+
+<details>
+<summary>All configuration fields and defaults</summary>
+
+| Field                   | Default  | Meaning                                                               |
+| ----------------------- | -------- | --------------------------------------------------------------------- |
+| `patches[].requires`    | `[]`     | Patches this one is built on.                                         |
+| `patches[].droppable`   | `false`  | May be left out when it cannot ship.                                  |
+| `patches[].sensitive`   | `false`  | Adapted revisions are proposed on `carry/review/<id>`, never shipped. |
+| `patches[].verify`      | `[]`     | Checks for the patch alone (argument vectors; no shell).              |
+| `patches[].description` | none     | Patch intent supplied to repair agents.                               |
+| `verify`                | `[]`     | Checks for the assembled stack.                                       |
+| `checks.environment`    | `[]`     | Extra env vars passed to checks beyond `PATH`, `HOME`, locale, tmp.   |
+| `checks.timeoutMinutes` | `30`     | Max minutes per check or regeneration command.                        |
+| `regenerate[]`          | `[]`     | `{paths, command}` rebuilt instead of merged (e.g. lockfiles).        |
+| `retention.runs`        | `10`     | Local runs (refs, worktrees, run dirs) kept.                          |
+| `retention.backups`     | `30`     | Remote `refs/carry/backups/*` refs kept.                              |
+| `upstream.authenticate` | `false`  | Send forge token when fetching upstream too.                          |
+| `repair.harness`        | `effect` | Repair runtime: `effect` (Effect AI) or `pi` (optional dependency).   |
+| `repair.maxTurns`       | `30`     | Max model turns per repair.                                           |
+
+Unknown keys are rejected. Forge tokens and model API keys (`ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`) never enter check environments.
+
+</details>
+
+### 2. GitHub Actions
+
+Carry's repository root is a composite action — pin a commit SHA (recommended)
+or a major tag (`gkze/carry@v0`). See
+[`examples/github/carry.yml`](examples/github/carry.yml) for the complete
+two-job nightly workflow:
+
+```yaml
+refresh:
+  outputs: { run: "${{ steps.refresh.outputs.run }}" }
+  steps:
+    - uses: actions/checkout@<sha>
+      with: { fetch-depth: 0, persist-credentials: false }
+    - id: refresh
+      uses: gkze/carry@v0
+      with: { command: refresh, state: "${{ runner.temp }}/carry" }
+    - uses: actions/upload-artifact@<sha>
+      if: always()
+      with: { name: carry-run, path: "${{ runner.temp }}/carry/runs/" }
+
+promote:
+  needs: refresh
+  steps:
+    - uses: actions/checkout@<sha>
+      with: { persist-credentials: false }
+    - uses: actions/download-artifact@<sha>
+      with: { name: carry-run, path: "${{ runner.temp }}/carry-run" }
+    - uses: gkze/carry@v0
+      with:
+        command: promote
+        manifest: >-
+          ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run
+          }}/manifest.json
+        transfer: >-
+          ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run
+          }}/transfer.git
+        token: ${{ secrets.CARRY_PUSH_TOKEN }}
+```
+
+Refresh emits step summaries, annotations, and outputs (`candidate`, `manifest`,
+`transfer`, `run`, `adapted`, `held`, `dropped`). Promotion outputs `promotion`
+(`Promoted` / `AlreadyPromoted`) and `guarantee` (`atomic` / `checked` /
+`unchanged`).
+
+### 3. Command line
+
+```sh
+bunx @gkze/carry plan
+bunx @gkze/carry refresh -r nightly-1
+bunx @gkze/carry promote -m .git/carry/runs/nightly-1/manifest.json
+bunx @gkze/carry prune -k 5
+
+bunx @gkze/carry patch new theme      # branch on upstream and dependencies
+bunx @gkze/carry patch save theme     # stamp Patch-Id trailer (run from control branch)
+bunx @gkze/carry patch check          # validate local patch branches
+bunx @gkze/carry patch accept theme -m .git/carry/runs/nightly-1/manifest.json
+```
+
+Every flag supports both long and short forms (`-C`/`--repository`,
+`-c`/`--config`, `-s`/`--state`, `-r`/`--run`, `-m`/`--manifest`,
+`-a`/`--require-atomic`, `-t`/`--transfer`, `-k`/`--keep`). Set `CARRY_TOKEN`
+for authenticated fetches and atomic GitHub promotion.
+
+### 4. Programmatic API (Effect / TypeScript)
+
+```sh
+bun add @gkze/carry
+```
+
+Subpath exports: `@gkze/carry/program`, `@gkze/carry/files`,
+`@gkze/carry/authoring`, `@gkze/carry/github`, `@gkze/carry/models`,
+`@gkze/carry/config`, `@gkze/carry/errors`.
+
+```ts
+import * as BunServices from "@effect/platform-bun/BunServices";
+import { loadConfig } from "@gkze/carry/files";
+import { selectTransaction } from "@gkze/carry/github";
+import { publish, refresh } from "@gkze/carry/program";
+import { Effect } from "effect";
+
+const program = Effect.gen(function* () {
+  const loaded = yield* loadConfig(".carry/config.json");
+  const refreshed = yield* refresh({
+    config: loaded.config,
+    repository: ".",
+    run: "nightly-1",
+  });
+  const transaction = yield* selectTransaction({
+    endpoint: "https://api.github.com/graphql",
+    remote: loaded.config.fork.remote,
+    repository: ".",
+    run: refreshed.manifest.run,
+    serverUrl: "https://github.com",
+  });
+  return yield* publish(
+    { ...loaded, manifest: refreshed.manifest, repository: "." },
+    transaction,
+  );
+}).pipe(Effect.provide(BunServices.layer));
+```
+
+---
+
+## Repository layout
+
+```text
+action.yml               Composite GitHub Action
+apps/cli/                CLI host (effect/cli)
+apps/github-action/      GitHub Actions host, reports, credentials
+packages/carry/          Publishable @gkze/carry package (CLI + Effect API)
+packages/domain/         Effect schemas: config, plan, settlements, trailers
+packages/engine/         Durable refresh workflow, repair loop, promotion
+packages/git/            libgit2 (es-git) adapter
+packages/github/         GitHub remote parser and atomic updateRefs transaction
+packages/models/         Model/provider wiring (Anthropic, OpenAI)
+packages/pi/             Optional Pi repair-turn adapter
+packages/testing/        Real Git repository test fixtures
+packages/oxlint-plugin/  Custom lint rules (vendored from gkze/universe)
+packages/tsconfig/       Strict TypeScript profile
+```
+
+## Development
+
+Toolchain versions (`bun`, `hk`, `pkl`) are pinned in [`mise.toml`](mise.toml)
+with checksums in [`mise.lock`](mise.lock); Git hooks live in
+[`hk.pkl`](hk.pkl).
+
+```sh
+mise install
+mise run hooks       # install pre-commit / pre-push hooks via hk
+bun install
+bun run check        # typecheck (tsrs), lint, format check, tests
+bun run build:npm    # build @gkze/carry
+bun run format       # apply Oxfmt
+```
+
+Tests drive real temporary Git repositories and verify libgit2 output with the
+`git` CLI, so tests need `git` on `PATH`; Carry itself does not.
+
+## License
+
+[MIT](LICENSE)

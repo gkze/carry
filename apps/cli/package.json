@@ -1,0 +1,23 @@
+{
+  "name": "@carry/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs Carry from a terminal.",
+  "bin": {
+    "carry": "./src/main.ts"
+  },
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    "./run": "./src/run.ts"
+  },
+  "dependencies": {
+    "@carry/domain": "workspace:*",
+    "@carry/engine": "workspace:*",
+    "@carry/git": "workspace:*",
+    "@carry/github": "workspace:*",
+    "@carry/models": "workspace:*",
+    "@effect/platform-bun": "catalog:",
+    "effect": "catalog:"
+  }
+}

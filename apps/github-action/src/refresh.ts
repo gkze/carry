@@ -1,0 +1,74 @@
+/*
+ * The `refresh` command: carry every patch onto upstream, then report the
+ * manifest through annotations, the step summary, and step outputs. On
+ * failure the summary lists the settlements made before it.
+ */
+import path from "node:path";
+
+import { Console, Effect, Option } from "effect";
+
+import { describeError, isCarryError } from "@carry/engine/errors";
+import { stateDirectory } from "@carry/engine/files";
+import { refresh } from "@carry/engine/program";
+import { readProgress } from "@carry/engine/report";
+import { repairAgent } from "@carry/models/agent";
+
+import type { CommandInputs, StepContext } from "./context";
+import {
+  annotations,
+  failureSummary,
+  refreshOutputs,
+  renderOutputs,
+  summary,
+} from "./report";
+import { append, delimiter } from "./step-files";
+
+export const executeRefresh = ({
+  credentials,
+  inputs,
+  loaded,
+  state,
+}: StepContext<CommandInputs<"refresh">>) =>
+  Effect.gen(function* () {
+    const run = inputs.CARRY_RUN;
+    const result = yield* refresh({
+      config: loaded.config,
+      ...(loaded.config.repair === undefined
+        ? {}
+        : { agent: repairAgent(loaded.config.repair) }),
+      credentials,
+      repository: inputs.CARRY_REPOSITORY,
+      run,
+      ...state,
+    }).pipe(
+      Effect.tapError((error) =>
+        Effect.gen(function* () {
+          const directory = yield* stateDirectory(
+            path.resolve(inputs.CARRY_REPOSITORY),
+            inputs.CARRY_STATE,
+          );
+          const progress = yield* readProgress(directory, run);
+          yield* append(
+            inputs.GITHUB_STEP_SUMMARY,
+            failureSummary(
+              run,
+              isCarryError(error) ? describeError(error) : String(error),
+              Option.match(progress, {
+                onNone: () => [],
+                onSome: ({ settlements }) => settlements,
+              }),
+            ),
+          );
+        }).pipe(Effect.ignore),
+      ),
+    );
+    for (const line of annotations(result.manifest)) yield* Console.log(line);
+    yield* append(inputs.GITHUB_STEP_SUMMARY, summary(result.manifest));
+    yield* append(
+      inputs.GITHUB_OUTPUT,
+      renderOutputs(
+        refreshOutputs(result.manifest, result.file, result.transfer),
+        delimiter,
+      ),
+    );
+  });

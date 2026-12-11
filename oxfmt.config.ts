@@ -1,0 +1,58 @@
+import { defineConfig } from "oxfmt";
+
+// oxlint-disable-next-line import/no-default-export
+export default defineConfig({
+  arrowParens: "always",
+  bracketSameLine: false,
+  bracketSpacing: true,
+  embeddedLanguageFormatting: "auto",
+  endOfLine: "lf",
+  htmlWhitespaceSensitivity: "css",
+  // Bun owns the lockfile's layout.
+  ignorePatterns: ["bun.lock"],
+  insertFinalNewline: true,
+  jsdoc: {
+    addDefaultToDescription: true,
+    bracketSpacing: false,
+    capitalizeDescriptions: true,
+    commentLineStrategy: "singleLine",
+    descriptionTag: false,
+    descriptionWithDot: true,
+    keepUnparsableExampleIndent: false,
+    lineWrappingStyle: "greedy",
+    preferCodeFences: true,
+    separateReturnsFromParam: true,
+    separateTagGroups: true,
+  },
+  jsxSingleQuote: false,
+  objectWrap: "collapse",
+  printWidth: 80,
+  proseWrap: "always",
+  quoteProps: "as-needed",
+  semi: true,
+  singleAttributePerLine: false,
+  singleQuote: false,
+  // Preserve side-effect import order; only reorder ordinary imports.
+  sortImports: {
+    groups: [
+      "builtin",
+      "external",
+      ["internal", "subpath"],
+      ["parent", "sibling", "index"],
+      "style",
+      "unknown",
+    ],
+    ignoreCase: true,
+    internalPattern: ["@carry/"],
+    newlinesBetween: true,
+    order: "asc",
+    partitionByComment: false,
+    partitionByNewline: false,
+    sortSideEffects: false,
+  },
+  sortPackageJson: { sortScripts: true },
+  tabWidth: 2,
+  trailingComma: "all",
+  useTabs: false,
+  vueIndentScriptAndStyle: false,
+});

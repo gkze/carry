@@ -1,0 +1,51 @@
+{
+  "name": "carry",
+  "private": true,
+  "description": "Carries a fork's patch stack forward onto its upstream.",
+  "license": "MIT",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "build:npm": "bun run --cwd packages/carry build",
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun run test",
+    "format": "bun run --bun oxfmt --disable-nested-config .",
+    "format:check": "bun run --bun oxfmt --disable-nested-config --check .",
+    "lint": "bun run --bun oxlint --disable-nested-config .",
+    "test": "bun test --timeout 30000",
+    "typecheck": "tsrs -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@carry/oxlint-plugin": "workspace:*",
+    "@carry/tsconfig": "workspace:*",
+    "@stylistic/eslint-plugin": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
+    "tsrs": "catalog:"
+  },
+  "packageManager": "bun@1.4.4",
+  "catalog": {
+    "@earendil-works/pi-agent-core": "1.5.2",
+    "@earendil-works/pi-ai": "1.5.2",
+    "@effect/ai-anthropic": "4.1.3",
+    "@effect/ai-openai": "4.1.3",
+    "@effect/platform-bun": "4.1.3",
+    "@effect/sql-sqlite-bun": "4.1.3",
+    "@oxlint/plugins": "1.89.0",
+    "@stylistic/eslint-plugin": "5.10.0",
+    "@types/bun": "1.4.4",
+    "@types/node": "26.6.5",
+    "diff": "9.0.0",
+    "effect": "4.1.3",
+    "es-git": "0.7.0",
+    "oxfmt": "0.74.0",
+    "oxlint": "1.89.0",
+    "oxlint-tsgolint": "7.0.2005",
+    "tsrs": "7.1.0-rc.3"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@carry/testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Builds real Git repository fixtures for Carry's tests.",
+  "type": "module",
+  "exports": {
+    "./fixture": "./src/fixture.ts"
+  }
+}

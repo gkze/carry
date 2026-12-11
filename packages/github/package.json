@@ -1,0 +1,22 @@
+{
+  "name": "@carry/github",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Moves a fork's refs atomically through GitHub's API.",
+  "type": "module",
+  "exports": {
+    "./remote": "./src/remote.ts",
+    "./select": "./src/select.ts",
+    "./transaction": "./src/transaction.ts"
+  },
+  "dependencies": {
+    "@carry/domain": "workspace:*",
+    "@carry/engine": "workspace:*",
+    "@carry/git": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@carry/testing": "workspace:*",
+    "@effect/platform-bun": "catalog:"
+  }
+}

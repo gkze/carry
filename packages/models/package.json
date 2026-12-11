@@ -1,0 +1,21 @@
+{
+  "name": "@carry/models",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Builds the repair agent a fork's repair policy names.",
+  "type": "module",
+  "exports": {
+    "./agent": "./src/agent.ts",
+    "./model": "./src/model.ts"
+  },
+  "dependencies": {
+    "@carry/domain": "workspace:*",
+    "@carry/engine": "workspace:*",
+    "@effect/ai-anthropic": "catalog:",
+    "@effect/ai-openai": "catalog:",
+    "effect": "catalog:"
+  },
+  "optionalDependencies": {
+    "@carry/pi": "workspace:*"
+  }
+}

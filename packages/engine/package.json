@@ -1,0 +1,33 @@
+{
+  "name": "@carry/engine",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Refreshes and promotes a fork's patch stack as durable workflows.",
+  "type": "module",
+  "exports": {
+    "./authoring": "./src/authoring.ts",
+    "./credentials": "./src/credentials.ts",
+    "./effect-agent": "./src/effect-agent.ts",
+    "./errors": "./src/errors.ts",
+    "./files": "./src/files.ts",
+    "./program": "./src/program.ts",
+    "./promote": "./src/promote.ts",
+    "./refresh": "./src/refresh.ts",
+    "./repair-agent": "./src/repair-agent.ts",
+    "./repair-turn": "./src/repair-turn.ts",
+    "./report": "./src/report.ts",
+    "./runtime": "./src/runtime.ts",
+    "./transaction": "./src/transaction.ts",
+    "./transfer": "./src/transfer.ts"
+  },
+  "dependencies": {
+    "@carry/domain": "workspace:*",
+    "@carry/git": "workspace:*",
+    "@effect/sql-sqlite-bun": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@carry/testing": "workspace:*",
+    "@effect/platform-bun": "catalog:"
+  }
+}

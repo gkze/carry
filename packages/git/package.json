@@ -1,0 +1,19 @@
+{
+  "name": "@carry/git",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reaches Git repositories through libgit2, with typed failures.",
+  "type": "module",
+  "exports": {
+    "./history": "./src/history.ts",
+    "./refs": "./src/refs.ts",
+    "./repository": "./src/repository.ts",
+    "./worktree": "./src/worktree.ts"
+  },
+  "dependencies": {
+    "@carry/domain": "workspace:*",
+    "diff": "catalog:",
+    "effect": "catalog:",
+    "es-git": "catalog:"
+  }
+}

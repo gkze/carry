@@ -1,0 +1,11 @@
+# Installed JavaScript dependencies.
+node_modules/
+
+# Incremental TypeScript compiler state.
+*.tsbuildinfo
+
+# Local Carry run state: durable workflow journals and scratch worktrees.
+/.carry/state/
+
+# Built npm package output.
+/packages/carry/dist/

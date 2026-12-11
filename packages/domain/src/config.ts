@@ -1,0 +1,210 @@
+/*
+ * The fork's maintenance contract. It lives on the fork's control branch and
+ * is the only input that names repositories, branches, and commands; nothing
+ * downstream hardcodes them.
+ *
+ * Evolution: `version` names the document format. Fields added later are
+ * optional with defaults, so an older document keeps decoding under the same
+ * version. A change an older document cannot express takes a new version and a
+ * migration in `decodeConfig`, never a silent reinterpretation.
+ */
+import { createHash } from "node:crypto";
+
+import { Effect, Schema } from "effect";
+
+import { BranchName, PatchId } from "./identifiers";
+
+const none = <A>() => Effect.succeed<readonly A[]>([]);
+const no = Effect.succeed(false);
+
+/** An argument vector; the first element is the program. No shell is used. */
+export const Command = Schema.NonEmptyArray(Schema.String);
+export type Command = typeof Command.Type;
+
+/** One maintained change, carried as its branch's tip commit. */
+export const Patch = Schema.Struct({
+  branch: BranchName,
+  /** Why the patch exists. Repair agents receive it as the patch's intent. */
+  description: Schema.optionalKey(Schema.String),
+  /**
+   * Leave the patch out of a stack when neither its current nor its last
+   * shipped revision applies. Without it, such a patch fails the refresh. A
+   * patch that requires a dropped patch is dropped too when it is droppable
+   * itself, and fails the refresh otherwise.
+   */
+  droppable: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(no)),
+  id: PatchId,
+  /** Patches this one is built on; they apply first and form its base. */
+  requires: Schema.Array(PatchId).pipe(
+    Schema.withDecodingDefaultKey(none<string>()),
+  ),
+  /** An adapted revision of a sensitive patch is proposed, never shipped. */
+  sensitive: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(no)),
+  /** Checks for this patch alone, run on its own candidate. */
+  verify: Schema.Array(Command).pipe(
+    Schema.withDecodingDefaultKey(none<Command>()),
+  ),
+});
+export type Patch = typeof Patch.Type;
+
+/** A positive integer count or limit. */
+export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+
+/** Supported model providers named in `repair.model`. */
+export const ModelProvider = Schema.Literals(["anthropic", "openai"]);
+export type ModelProvider = typeof ModelProvider.Type;
+
+/** A parsed `<provider>/<model>` reference. */
+export interface ModelRef {
+  readonly name: string;
+  readonly provider: ModelProvider;
+}
+
+const modelPattern = /^(?<provider>anthropic|openai)\/(?<name>[\w.:-]+)$/u;
+
+/** Parse `<provider>/<model>` into its typed provider and model identifier. */
+export const parseModel = (model: string): ModelRef | undefined => {
+  const match = modelPattern.exec(model);
+  const provider = match?.groups?.["provider"];
+  const name = match?.groups?.["name"];
+  if ((provider !== "anthropic" && provider !== "openai") || name === undefined)
+    return undefined;
+  return { name, provider };
+};
+
+/** The most model turns a repair attempt may take unless configured. */
+const defaultMaxTurns = 30;
+
+/**
+ * How a failing patch is repaired. The model is named here, as
+ * `<provider>/<model>`; its credentials come from the host's environment.
+ */
+export const RepairPolicy = Schema.Struct({
+  /**
+   * The agent runtime that runs each model turn: `effect` (Effect AI) or `pi`
+   * (the Pi agent runtime). Both run the same tools under the same limits.
+   */
+  harness: Schema.Literals(["effect", "pi"]).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("effect" as const)),
+  ),
+  /** The most model turns one repair may take before it is abandoned. */
+  maxTurns: PositiveInt.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(defaultMaxTurns)),
+  ),
+  model: Schema.String.check(Schema.isPattern(modelPattern)),
+});
+export type RepairPolicy = typeof RepairPolicy.Type;
+
+/**
+ * Files Carry regenerates instead of merging, such as lockfiles. When replaying
+ * a commit conflicts only in matching paths, those paths are restored to the
+ * base's version and `command` runs to regenerate them.
+ */
+export const Regeneration = Schema.Struct({
+  command: Command,
+  /** Repository paths; `*` matches within one path component. */
+  paths: Schema.NonEmptyArray(Schema.NonEmptyString),
+});
+export type Regeneration = typeof Regeneration.Type;
+
+/** The default most minutes one check or regeneration command may run. */
+const defaultTimeoutMinutes = 30;
+
+/** How checks and regeneration commands run. */
+export const CheckPolicy = Schema.Struct({
+  /**
+   * Variables passed through from Carry's environment in addition to a fixed
+   * set (`PATH`, `HOME`, locale, temporary directory). Nothing else reaches a
+   * check, so forge tokens and model keys stay out of repository code.
+   */
+  environment: Schema.Array(Schema.NonEmptyString).pipe(
+    Schema.withDecodingDefaultKey(none<string>()),
+  ),
+  /** The most minutes one command may run before it is killed and fails. */
+  timeoutMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(defaultTimeoutMinutes)),
+  ),
+});
+export type CheckPolicy = typeof CheckPolicy.Type;
+
+const defaultRuns = 10;
+const defaultBackups = 30;
+
+/** How much local run state and how many remote backups Carry keeps. */
+export const Retention = Schema.Struct({
+  /** Remote `refs/carry/backups/*` refs kept, newest first. */
+  backups: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(defaultBackups)),
+  ),
+  /** Local runs (refs, worktrees, manifests) kept, newest first. */
+  runs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(defaultRuns)),
+  ),
+});
+export type Retention = typeof Retention.Type;
+
+/** Every field of the struct takes its own default. */
+const allDefaults = <Struct extends Schema.Top>(schema: Struct) =>
+  schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed({})));
+
+export const CarryConfig = Schema.Struct({
+  checks: allDefaults(CheckPolicy),
+  fork: Schema.Struct({
+    /** The branch Carry publishes: upstream plus the shipped patches. */
+    branch: BranchName,
+    /** A remote name or URL that holds the patch and published branches. */
+    remote: Schema.NonEmptyString,
+  }),
+  patches: Schema.Array(Patch),
+  regenerate: Schema.Array(Regeneration).pipe(
+    Schema.withDecodingDefaultKey(none<Regeneration>()),
+  ),
+  /** Without it, a failing patch is held or dropped without repair. */
+  repair: Schema.optionalKey(RepairPolicy),
+  retention: allDefaults(Retention),
+  upstream: Schema.Struct({
+    /**
+     * Send the forge token when fetching upstream. Off by default, so a token
+     * for the fork never reaches another host.
+     */
+    authenticate: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(no)),
+    branch: BranchName,
+    url: Schema.NonEmptyString,
+  }),
+  /** Checks for the assembled stack, run once after every patch settles. */
+  verify: Schema.Array(Command).pipe(
+    Schema.withDecodingDefaultKey(none<Command>()),
+  ),
+  version: Schema.Literal(1),
+});
+export type CarryConfig = typeof CarryConfig.Type;
+
+/**
+ * Decode a configuration document. Unknown keys are rejected so a misspelled
+ * policy field cannot silently fall back to its default.
+ */
+export const decodeConfig = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(CarryConfig),
+  { onExcessProperty: "error" },
+);
+
+/**
+ * A digest of the policy in a decoded configuration. A run is keyed by it as
+ * well as its identity, and a manifest records it, so a stack computed under
+ * one policy can neither resume nor be promoted under another. Descriptions and
+ * retention are left out: they explain or tidy, and do not change what a stack
+ * contains.
+ */
+export const configDigest = (config: CarryConfig) => {
+  const { retention: _retention, ...policy } = config;
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        ...policy,
+        patches: policy.patches.map(
+          ({ description: _description, ...patch }) => patch,
+        ),
+      }),
+    )
+    .digest("hex");
+};

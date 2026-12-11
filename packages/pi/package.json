@@ -1,0 +1,23 @@
+{
+  "name": "@carry/pi",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs Carry's repair turns on the Pi agent runtime.",
+  "type": "module",
+  "exports": {
+    "./agent": "./src/agent.ts"
+  },
+  "dependencies": {
+    "@carry/domain": "workspace:*",
+    "@carry/engine": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@carry/testing": "workspace:*",
+    "@effect/platform-bun": "catalog:"
+  },
+  "optionalDependencies": {
+    "@earendil-works/pi-agent-core": "catalog:",
+    "@earendil-works/pi-ai": "catalog:"
+  }
+}

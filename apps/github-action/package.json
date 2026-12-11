@@ -1,0 +1,19 @@
+{
+  "name": "@carry/github-action",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs Carry as a GitHub Action step.",
+  "type": "module",
+  "dependencies": {
+    "@carry/domain": "workspace:*",
+    "@carry/engine": "workspace:*",
+    "@carry/git": "workspace:*",
+    "@carry/github": "workspace:*",
+    "@carry/models": "workspace:*",
+    "@effect/platform-bun": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@carry/testing": "workspace:*"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "@carry/tsconfig/base.json",
+  "compilerOptions": {
+    /*
+     * effect 4.1.3 declarations reference `globalThis.Transferable`, a type
+     * alias that `globalThis` cannot expose, in its RPC modules. Carry's own
+     * sources stay fully checked; remove this when Effect fixes the reference.
+     */
+    "skipLibCheck": true,
+    "types": ["bun"]
+  },
+  "include": [
+    "*.config.ts",
+    "apps/*/src/**/*.ts",
+    "apps/*/test/**/*.ts",
+    "packages/*/src/**/*.ts",
+    "packages/*/test/**/*.ts"
+  ]
+}

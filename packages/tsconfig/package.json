@@ -1,0 +1,10 @@
+{
+  "name": "@carry/tsconfig",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Provides Carry's strict TypeScript compiler profile.",
+  "type": "module",
+  "exports": {
+    "./base.json": "./base.json"
+  }
+}

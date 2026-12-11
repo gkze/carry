@@ -1,0 +1,135 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group:
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Type check, lint, format, and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up toolchain (mise)
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+
+      - name: Validate hk hooks
+        run: hk validate
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check
+        run: bun run check
+
+      - name: Build and verify npm package
+        run: |
+          set -euo pipefail
+          bun run build:npm
+          (cd packages/carry && bun pm pack --dry-run)
+          bun packages/carry/dist/cli.js --help >/dev/null
+
+  action-smoke:
+    name: Composite Action smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out Carry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare fixture upstream and fork repositories
+        shell: bash
+        run: |
+          set -euo pipefail
+          FIXTURE="$RUNNER_TEMP/carry-smoke"
+          git init --bare -b main "$FIXTURE/upstream.git"
+          git init --bare -b main "$FIXTURE/fork.git"
+
+          git clone "$FIXTURE/upstream.git" "$FIXTURE/up"
+          git -C "$FIXTURE/up" config user.name "Upstream"
+          git -C "$FIXTURE/up" config user.email "upstream@example.com"
+          printf 'v1\n' > "$FIXTURE/up/app.txt"
+          git -C "$FIXTURE/up" add app.txt
+          git -C "$FIXTURE/up" commit -m "upstream: v1"
+          git -C "$FIXTURE/up" push origin main
+
+          git clone "$FIXTURE/fork.git" "$FIXTURE/fork"
+          git -C "$FIXTURE/fork" config user.name "Author"
+          git -C "$FIXTURE/fork" config user.email "author@example.com"
+          mkdir -p "$FIXTURE/fork/.carry"
+          cat > "$FIXTURE/fork/.carry/config.json" <<EOF
+          {
+            "version": 1,
+            "upstream": { "url": "$FIXTURE/upstream.git", "branch": "main" },
+            "fork": { "remote": "origin", "branch": "carry/published" },
+            "patches": [
+              {
+                "id": "greeting",
+                "branch": "carry/patches/greeting",
+                "verify": [["test", "-f", "greeting.txt"]]
+              }
+            ],
+            "verify": [["test", "-f", "app.txt"], ["test", "-f", "greeting.txt"]]
+          }
+          EOF
+          git -C "$FIXTURE/fork" add .carry/config.json
+          git -C "$FIXTURE/fork" commit -m "control: configure carry"
+          git -C "$FIXTURE/fork" push origin main
+
+          git -C "$FIXTURE/fork" fetch "$FIXTURE/upstream.git" main:refs/heads/carry/patches/greeting
+          git -C "$FIXTURE/fork" checkout carry/patches/greeting
+          printf 'hello\n' > "$FIXTURE/fork/greeting.txt"
+          git -C "$FIXTURE/fork" add greeting.txt
+          git -C "$FIXTURE/fork" commit -m $'feat: add greeting\n\nPatch-Id: greeting'
+          git -C "$FIXTURE/fork" push origin carry/patches/greeting
+          git -C "$FIXTURE/fork" checkout main
+
+          printf 'v2\n' >> "$FIXTURE/up/app.txt"
+          git -C "$FIXTURE/up" add app.txt
+          git -C "$FIXTURE/up" commit -m "upstream: v2"
+          git -C "$FIXTURE/up" push origin main
+
+      - name: Run composite action (refresh)
+        id: refresh
+        uses: ./
+        with:
+          command: refresh
+          repository: ${{ runner.temp }}/carry-smoke/fork
+          state: ${{ runner.temp }}/carry-smoke/state
+
+      - name: Run composite action (promote)
+        id: promote
+        uses: ./
+        with:
+          command: promote
+          repository: ${{ runner.temp }}/carry-smoke/fork
+          state: ${{ runner.temp }}/carry-smoke/state
+          manifest: ${{ steps.refresh.outputs.manifest }}
+          transfer: ${{ steps.refresh.outputs.transfer }}
+          require-atomic: "false"
+
+      - name: Verify published stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${{ steps.promote.outputs.promotion }}" = "Promoted"
+          test "${{ steps.promote.outputs.guarantee }}" = "checked"
+          git -C "$RUNNER_TEMP/carry-smoke/fork" fetch origin carry/published
+          test "$(git -C "$RUNNER_TEMP/carry-smoke/fork" rev-parse FETCH_HEAD)" = "${{ steps.refresh.outputs.candidate }}"

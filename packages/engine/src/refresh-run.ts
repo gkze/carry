@@ -1,0 +1,70 @@
+/*
+ * One refresh run inside the state lock: execute the durable workflow against
+ * its journal, stop it when a step reports an outage, and write the manifest
+ * and transfer bundle it produced.
+ */
+import { Deferred, Effect, Layer } from "effect";
+
+import { anonymous } from "./credentials";
+import type { Credentials } from "./credentials";
+import { asGitFailure, RunInterrupted } from "./errors";
+import { journalPath, manifestPath, writeManifest } from "./files";
+import { Outage } from "./outage";
+import { Refresh, RefreshLive } from "./refresh";
+import type { RepairAgent } from "./repair-agent";
+import type { RefreshPayload } from "./run";
+import { workflowRuntime } from "./runtime";
+import { transferPath, writeTransfer } from "./transfer";
+
+export interface RefreshOptions<E = never> extends Pick<
+  RefreshPayload,
+  "config" | "run"
+> {
+  /** Defaults to none: public remotes and local paths only. */
+  readonly credentials?: Layer.Layer<Credentials>;
+  /**
+   * The agent that repairs failing patches when the configuration enables
+   * repair. Without it, failing patches are held or dropped.
+   */
+  readonly agent?: Layer.Layer<RepairAgent, E>;
+  readonly repository: string;
+  /** Defaults to the repository's state directory. */
+  readonly state?: string;
+}
+
+/** Execute the run and write its manifest and transfer bundle. */
+export const runRefresh = <E>(
+  options: RefreshOptions<E>,
+  repository: string,
+  state: string,
+) =>
+  Effect.gen(function* () {
+    const report = yield* Deferred.make<string>();
+    const workflow = RefreshLive.pipe(
+      Layer.provideMerge(workflowRuntime(journalPath(state))),
+      Layer.provide(options.agent ?? Layer.empty),
+      Layer.provide(options.credentials ?? anonymous),
+      Layer.provide(Layer.succeed(Outage, Outage.of({ report }))),
+    );
+    /*
+     * An outage stops the run: the race interrupts the workflow, and closing
+     * its engine leaves the reporting step unjournaled. See `outage.ts`.
+     */
+    const manifest = yield* Effect.raceFirst(
+      Refresh.execute({
+        config: options.config,
+        repository,
+        run: options.run,
+        state,
+      }).pipe(Effect.provide(workflow)),
+      Deferred.await(report).pipe(
+        Effect.flatMap((reason) => Effect.fail(new RunInterrupted({ reason }))),
+      ),
+    );
+    const file = manifestPath(state, options.run);
+    yield* writeManifest(file, manifest);
+    const transfer = yield* asGitFailure(
+      writeTransfer(repository, transferPath(state, manifest), manifest),
+    );
+    return { file, manifest, transfer };
+  });

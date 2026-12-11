@@ -1,0 +1,40 @@
+[tools]
+bun = "1.4.4"
+hk = "2.14.0"
+pkl = "0.33.1"
+
+[tasks.install]
+description = "Install workspace dependencies"
+run = "bun install"
+
+[tasks.typecheck]
+description = "Type-check with tsrs"
+run = "bun run typecheck"
+
+[tasks.lint]
+description = "Lint with Oxlint"
+run = "bun run lint"
+
+[tasks.format]
+description = "Format with Oxfmt"
+run = "bun run format"
+
+[tasks."format:check"]
+description = "Check formatting with Oxfmt"
+run = "bun run format:check"
+
+[tasks.test]
+description = "Run all tests"
+run = "bun run test"
+
+[tasks.check]
+description = "Run typecheck, lint, format check, and tests"
+run = "bun run check"
+
+[tasks."build:npm"]
+description = "Build the publishable @gkze/carry npm package"
+run = "bun run build:npm"
+
+[tasks.hooks]
+description = "Install git hooks via hk"
+run = "hk install --mise"
