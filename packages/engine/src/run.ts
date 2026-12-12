@@ -1,8 +1,3 @@
-/*
- * What every step of one refresh run shares: its payload, the inputs its
- * capture recorded, the refs it owns, and the identity it commits as.
- */
-import { createHash } from "node:crypto";
 import path from "node:path";
 
 import { Effect, Schema } from "effect";
@@ -18,6 +13,11 @@ import { openWorktree } from "@carry/git/worktree";
 import type { Worktree } from "@carry/git/worktree";
 
 import { worktreesDirectory } from "./files";
+/*
+ * What every step of one refresh run shares: its payload, the inputs its
+ * capture recorded, the refs it owns, and the identity it commits as.
+ */
+import { worktreeName } from "./names";
 
 export const RefreshPayload = Schema.Struct({
   config: CarryConfig,
@@ -88,20 +88,6 @@ export const carryIdentity = (timestamp: number): Identity => ({
 /** The identity a run commits as. */
 export const committer = ({ capture }: RunContext): Identity =>
   carryIdentity(capture.upstreamTime);
-
-/** Hex digits of a digest kept in a worktree name. */
-const nameDigits = 12;
-
-/**
- * A run's own worktree for one purpose. The name carries a digest of the run
- * and purpose together, so `r` + `patch-a-stack` and `r-patch-a` + `stack`
- * never share a worktree.
- */
-export const worktreeName = (run: string, purpose: string) =>
-  `carry-${createHash("sha256")
-    .update(JSON.stringify([run, purpose]))
-    .digest("hex")
-    .slice(0, nameDigits)}`;
 
 /**
  * Keep `commit` reachable for the rest of the run. Every commit a step returns

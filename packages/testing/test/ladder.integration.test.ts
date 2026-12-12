@@ -1,0 +1,72 @@
+// Boundary resolve real TypeScript imports in disposable workspaces.
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { unitFilesFor } from "../../../test-policy.config";
+
+const inspect = async (sources: Readonly<Record<string, string>>) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "carry ladder "));
+  try {
+    for (const [file, source] of Object.entries(sources)) {
+      const target = path.join(root, "packages/engine", file);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, source);
+    }
+    return unitFilesFor(root);
+  } finally {
+    await fs.rm(root, { force: true, recursive: true });
+  }
+};
+
+await test("unclassified tests and unexplained boundary tests fail lint", async () => {
+  await assert.rejects(inspect({ "test/foo.test.ts": "" }), /Use test\/name/u);
+  await assert.rejects(inspect({ "test/foo.spec.ts": "" }), /Use test\/name/u);
+  for (const tier of ["integration", "e2e"])
+    await assert.rejects(
+      inspect({ [`test/foo.${tier}.test.ts`]: "" }),
+      /Explain the real boundary/u,
+    );
+});
+
+await test("unit rules reach local imports but ignore type-only edges", async () => {
+  const files = await inspect({
+    "src/value.ts":
+      'import type {Stats} from "node:fs"; export type Value = Stats;',
+    "test/foo.unit.test.ts": 'import "./helper";',
+    "test/helper.ts": 'export * from "../src/value";',
+  });
+  assert.deepEqual(files.toSorted(), [
+    "packages/engine/src/value.ts",
+    "packages/engine/test/foo.unit.test.ts",
+    "packages/engine/test/helper.ts",
+  ]);
+});
+
+await test("a helper cannot hide I/O from a unit test", async () => {
+  await assert.rejects(
+    inspect({
+      "test/foo.unit.test.ts": 'import "./helper";',
+      "test/helper.ts": 'import "node:fs/promises";',
+    }),
+    /foo\.unit\.test\.ts -> .*helper\.ts .*node:fs/u,
+  );
+});
+
+await test("integration helpers cannot start a workflow", async () => {
+  const fixture = {
+    "src/program.ts": "export const refresh = true;",
+    "test/helper.ts": 'import "../src/program";',
+  };
+  const body = '// Boundary real workflow.\nimport "./helper";';
+  await assert.rejects(
+    inspect({ ...fixture, "test/foo.integration.test.ts": body }),
+    /Workflow entry points/u,
+  );
+  assert.deepEqual(
+    await inspect({ ...fixture, "test/foo.e2e.test.ts": body }),
+    [],
+  );
+});

@@ -1,3 +1,4 @@
+// Boundary the CLI builds help from the real command tree.
 /*
  * CLI flag contract: every flag across the `carry` command tree has a long
  * kebab-case name, at least one unique single-character short alias, and no

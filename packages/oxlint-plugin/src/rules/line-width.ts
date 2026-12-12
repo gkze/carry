@@ -6,7 +6,8 @@ const defaultLineWidth = 80;
 /**
  * Rule options shared by the width-dependent transforms. Oxlint validates the
  * JSON Schema before a rule runs; the Effect decoder then reads the same closed
- * shape. `test/line-width.test.ts` keeps the two representations in agreement.
+ * shape. `test/line-width.unit.test.ts` keeps the two representations in
+ * agreement.
  */
 export const LineWidthOptions = Schema.Struct({
   lineWidth: Schema.optionalKey(

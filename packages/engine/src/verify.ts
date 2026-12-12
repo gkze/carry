@@ -5,18 +5,16 @@
  * outcome the workflow settles; a command that cannot start is an outage (see
  * `outage.ts`), never journaled, so the run can be repeated once it is fixed.
  */
-import { Duration, Effect, Stream } from "effect";
+import { Context, Duration, Effect, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import type { CheckPolicy, Command } from "@carry/domain/config";
 
+import { commandEnvironment, withDeadline } from "./check-policy";
 import { outage } from "./outage";
 
 /** Keep the end of a failing check's output, where its diagnosis usually is. */
 export const outputLimit = 16_384;
-
-/** The exit status recorded for a command killed at its time limit. */
-export const timedOutStatus = 124;
 
 /** How long a killed command may take to exit before it is killed hard. */
 const graceSeconds = 10;
@@ -37,44 +35,6 @@ export interface Unrunnable {
   readonly reason: string;
 }
 
-/*
- * The variables a command inherits from Carry. Everything else, including
- * forge tokens, model keys, and the CI runner's command files, is withheld.
- */
-const inherited = [
-  "HOME",
-  "LANG",
-  "LANGUAGE",
-  "LC_ALL",
-  "LC_CTYPE",
-  "LOGNAME",
-  "PATH",
-  "SHELL",
-  "TEMP",
-  "TERM",
-  "TMP",
-  "TMPDIR",
-  "TZ",
-  "USER",
-];
-
-/** The environment a command runs with under `policy`. */
-export const commandEnvironment = (
-  policy: CheckPolicy,
-  /*
-   * The process environment is the source the allowlist filters: only the
-   * inherited names and those the policy lists reach the child process.
-   */
-  // oxlint-disable-next-line node/no-process-env
-  source: Readonly<Record<string, string | undefined>> = process.env,
-) =>
-  Object.fromEntries(
-    [...inherited, ...policy.environment].flatMap((name) => {
-      const value = source[name];
-      return value === undefined ? [] : [[name, value] as const];
-    }),
-  );
-
 /** A lone low surrogate left at the start of a cut string is dropped. */
 const lowSurrogate = /^[\uDC00-\uDFFF]/u;
 
@@ -94,6 +54,15 @@ type Outcome =
     }
   | Unrunnable;
 
+/** Environment source for child processes, before policy filtering. */
+export const CheckEnvironment = Context.Reference<
+  Readonly<Record<string, string | undefined>>
+>("@carry/engine/CheckEnvironment", {
+  /* The process adapter reads the host environment only at this boundary. */
+  // oxlint-disable-next-line node/no-process-env
+  defaultValue: () => process.env,
+});
+
 const spawn = (policy: CheckPolicy, cwd: string, command: Command) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -106,7 +75,7 @@ const spawn = (policy: CheckPolicy, cwd: string, command: Command) =>
       const handle = yield* spawner.spawn(
         ChildProcess.make(program, args, {
           cwd,
-          env: commandEnvironment(policy),
+          env: commandEnvironment(policy, yield* CheckEnvironment),
           extendEnv: false,
           forceKillAfter: Duration.seconds(graceSeconds),
           stdin: "ignore",
@@ -125,15 +94,7 @@ const spawn = (policy: CheckPolicy, cwd: string, command: Command) =>
       return { _tag: "Exited", exitCode: Number(exitCode), output } as const;
     }),
   ).pipe(
-    Effect.timeoutOrElse({
-      duration: Duration.minutes(policy.timeoutMinutes),
-      orElse: () =>
-        Effect.succeed({
-          _tag: "Exited",
-          exitCode: timedOutStatus,
-          output: `killed after ${String(policy.timeoutMinutes)} minutes`,
-        } as const),
-    }),
+    withDeadline(policy),
     Effect.catchTag("PlatformError", (cause) =>
       Effect.succeed({
         _tag: "Unrunnable",

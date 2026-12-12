@@ -19,7 +19,8 @@ import {
   worktreesDirectory,
   writeFileAtomic,
 } from "./files";
-import { runRefPrefix, worktreeName } from "./run";
+import { worktreeName } from "./names";
+import { runRefPrefix } from "./run";
 
 export { withStateLock } from "./state-lock";
 

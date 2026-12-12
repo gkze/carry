@@ -1,3 +1,4 @@
+// Boundary worktree confinement, process exit and disk locks need the OS.
 /*
  * The guards that keep repository code and repair agents in their place: tool
  * confinement, the check runner's environment and limits, and the state
@@ -10,13 +11,14 @@ import path from "node:path";
 import { after, test } from "node:test";
 
 import * as BunServices from "@effect/platform-bun/BunServices";
-import { Effect, Exit, Option, Stream } from "effect";
-import type { Schema } from "effect";
+import { Effect, Exit, Option, Schema, Stream } from "effect";
 
+import { RunId } from "@carry/domain/identifiers";
+
+import { timedOutStatus } from "../src/check-policy";
 import { RepairToolkit, repairHandlers } from "../src/repair-tools";
 import { claimRun, withStateLock } from "../src/state";
-import { outputLimit, runCommand, timedOutStatus } from "../src/verify";
-import { runId } from "./harness";
+import { CheckEnvironment, outputLimit, runCommand } from "../src/verify";
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "carry guards "));
 after(() => fs.rm(root, { force: true, recursive: true }));
@@ -100,18 +102,21 @@ await test("tools stay inside the worktree and out of .git", async () => {
   );
 });
 
-await test("checks see only allowed variables", async () => {
-  process.env["CARRY_TOKEN"] = "forge-secret";
-  process.env["CARRY_ALLOWED"] = "visible";
+await test("the spawner passes only the filtered environment", async () => {
   const outcome = await run(
     runCommand({ environment: ["CARRY_ALLOWED"], timeoutMinutes: 1 }, root, [
-      "sh",
+      "/bin/sh",
       "-c",
-      'echo "token=${CARRY_TOKEN:-none} allowed=$CARRY_ALLOWED"',
-    ]),
+      'echo "${CARRY_TOKEN:-none} $CARRY_ALLOWED ${HOME:-none}"',
+    ]).pipe(
+      Effect.provideService(CheckEnvironment, {
+        CARRY_ALLOWED: "visible",
+        CARRY_TOKEN: "forge-secret",
+      }),
+    ),
   );
   assert.ok(outcome._tag === "Exited");
-  assert.match(outcome.output, /token=none allowed=visible/u);
+  assert.match(outcome.output, /none visible none/u);
 });
 
 await test("checks are bounded in output and time", async () => {
@@ -162,7 +167,7 @@ await test("one process holds a state directory, and runs keep their policy", as
   const stale = await Effect.runPromiseExit(withStateLock(state, Effect.void));
   assert.ok(Exit.isSuccess(stale));
 
-  const run1 = runId("guarded");
+  const run1 = Schema.decodeUnknownSync(RunId)("guarded");
   const claim = (digest: string) =>
     Effect.runPromiseExit(
       claimRun(state, run1, digest).pipe(Effect.provide(BunServices.layer)),

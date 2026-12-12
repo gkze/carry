@@ -264,8 +264,40 @@ bun run build:npm    # build @gkze/carry
 bun run format       # apply Oxfmt
 ```
 
-Tests drive real temporary Git repositories and verify libgit2 output with the
-`git` CLI, so tests need `git` on `PATH`; Carry itself does not.
+### Read-only Git hooks
+
+Install the pinned tools and dependencies before committing. The hooks use local
+checks, disable Bun auto-install and skip TypeScript incremental writes. They
+never fix, stage or stash changes. Run `bun run format` or `hk fix` explicitly
+to apply fixes.
+
+Pre-commit selects staged paths for formatting and linting and checks the
+workspace types for relevant changes. For partially staged files, it reads the
+working copy, so unstaged edits can affect the result. Pre-push checks the whole
+working tree. CI checks the committed snapshot separately.
+
+### Choosing a test
+
+Start with the lowest tier that can demonstrate the behavior. For example, test
+which patches a drop affects with plain values, test ref updates against a
+temporary repository, and use a full refresh to prove crash recovery.
+
+| Command                    | Filename                | Scope                                              |
+| -------------------------- | ----------------------- | -------------------------------------------------- |
+| `bun run test:unit`        | `*.unit.test.ts`        | Deterministic decisions, schemas and virtual time  |
+| `bun run test:integration` | `*.integration.test.ts` | Individual adapters, SDK wiring and tool contracts |
+| `bun run test:e2e`         | `*.e2e.test.ts`         | Complete workflows, journals and host processes    |
+
+Pre-push runs `bun run check:push` (typecheck, lint, format check and units). CI
+runs `bun run check`, which continues through integration and end-to-end tests.
+Those suites need Git and hk on `PATH` for temporary fixtures. Tests limit
+Effect entity shutdown to one second so interrupted workflows can be tested
+without waiting for the production grace period.
+
+[Root lint](oxlint.config.ts) checks test names and follows runtime imports from
+unit tests through workspace modules. It restricts dependencies and ambient APIs
+across that graph. Higher tiers explain their scope in a leading `// Boundary `
+comment. See [AGENTS.md](AGENTS.md) for fixture and isolation rules.
 
 ## License
 

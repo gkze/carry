@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import type { PatchId, Sha } from "@carry/domain/identifiers";
 import type { Settlement } from "@carry/domain/settlement";
 
+import { droppedDependencyReason } from "./drop-policy";
 import { PatchBlocked } from "./errors";
 import { publishedRevision } from "./lineage";
 import { patchMessage } from "./messages";
@@ -16,12 +17,8 @@ import { replay } from "./replay";
 import type { Attempt, RunContext } from "./run";
 import { checked, refreshReplay } from "./steps";
 
-/** Reason when a patch is dropped or blocked by a dropped dependency. */
-export const droppedDependencyReason = (dependency: PatchId) =>
-  `requires ${dependency}, which is dropped`;
-
 /** Drop a droppable patch, or fail the run with `PatchBlocked`. */
-export const unshippable = (
+const unshippable = (
   patch: Attempt["patch"],
   reason: string,
   proposal?: Sha,
@@ -36,6 +33,9 @@ export const unshippable = (
       })
     : Effect.fail(new PatchBlocked({ patch: patch.id, reason, ...kept }));
 };
+
+export const blockedBy = (patch: Attempt["patch"], dependency: PatchId) =>
+  unshippable(patch, droppedDependencyReason(dependency));
 
 export interface Hold {
   readonly attempt: Attempt;

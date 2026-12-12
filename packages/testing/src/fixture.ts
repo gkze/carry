@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { test } from "node:test";
 import { promisify } from "node:util";
 
 /* Node supplies a custom promisify overload; its callback returns a handle. */
@@ -126,3 +127,17 @@ export const createRepositories = async (): Promise<Repositories> => {
 export const removeRepositories = async ({ root }: Repositories) => {
   await fs.rm(root, { force: true, recursive: true });
 };
+
+/** A test owns its refs, checkout and journal, including on failure. */
+export const repositoryTest = (
+  name: string,
+  body: (repositories: Repositories) => Promise<void>,
+) =>
+  test(name, async () => {
+    const repositories = await createRepositories();
+    try {
+      await body(repositories);
+    } finally {
+      await removeRepositories(repositories);
+    }
+  });

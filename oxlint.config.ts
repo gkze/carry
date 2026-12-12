@@ -2,6 +2,8 @@
 /* oxlint-disable eslint/max-lines */
 import { defineConfig } from "oxlint";
 
+import { unitFilesFor } from "./test-policy.config";
+
 /*
  * Derived from the gkze/universe root policy at
  * a6443901d0b63a4762649ead1ab42668f2719e04. Universe-only overrides (Tangram,
@@ -180,6 +182,59 @@ export default defineConfig({
         "node/no-sync": "off",
         // Null is a meaningful JSON fixture value.
         "unicorn/no-null": "off",
+      },
+    },
+    // The lint loader builds the test graph before linting any file.
+    { files: ["test-policy.config.ts"], rules: { "node/no-sync": "off" } },
+    // Enforce the same restrictions on every module reachable from units.
+    {
+      files: unitFilesFor(import.meta.dirname),
+      rules: {
+        "eslint/no-restricted-globals": [
+          "error",
+          "process",
+          "Bun",
+          "fetch",
+          "crypto",
+          "Date",
+          "performance",
+          "setTimeout",
+          "setInterval",
+          "setImmediate",
+          "WebSocket",
+          "Worker",
+          "require",
+          "globalThis",
+          "global",
+        ],
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              { allowImportNames: ["createHash"], name: "node:crypto" },
+              {
+                allowImportNames: [
+                  "Duration",
+                  "Effect",
+                  "Exit",
+                  "Fiber",
+                  "Option",
+                  "Result",
+                  "Schema",
+                  "SchemaGetter",
+                ],
+                name: "effect",
+              },
+              { allowImportNames: ["TestClock"], name: "effect/testing" },
+            ],
+          },
+        ],
+        "eslint/no-restricted-properties": [
+          "error",
+          { object: "Math", property: "random" },
+          { object: "Effect", property: "sleep" },
+          { object: "Effect", property: "delay" },
+        ],
       },
     },
     {

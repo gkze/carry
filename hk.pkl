@@ -1,42 +1,49 @@
-amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
-
-local linters = new Mapping<String, Step> {
+// Keep hook startup independent of the remote Pkl package registry.
+// hk validate --deny-warnings checks the local configuration.
+local bun = "bun run --no-install --no-env-file"
+local checks = new Mapping<String, Dynamic> {
   ["oxfmt"] {
     glob = List("*.ts", "*.tsx", "*.js", "*.mjs", "*.json", "*.md", "*.yml", "*.yaml")
-    check = "bun run --bun oxfmt --disable-nested-config --check {{files}}"
-    fix = "bun run --bun oxfmt --disable-nested-config {{files}}"
-    stage = glob
+    check = "\(bun) --bun oxfmt --disable-nested-config --check -- {{files}}"
   }
   ["oxlint"] {
     glob = List("*.ts", "*.tsx", "*.js", "*.mjs")
-    check = "bun run --bun oxlint --disable-nested-config {{files}}"
-    fix = "bun run --bun oxlint --disable-nested-config --fix {{files}}"
-    stage = glob
+    check = "\(bun) lint -- -- {{files}}"
   }
   ["typecheck"] {
     glob = List("*.ts", "*.tsx", "tsconfig.json", "packages/tsconfig/base.json", "package.json")
-    check = "bun run typecheck"
+    check = "\(bun) typecheck:hook"
   }
 }
 
-hooks {
-  ["pre-commit"] {
-    fix = true
-    stash = "git"
-    steps = linters
-  }
-  ["pre-push"] {
-    steps {
+local readOnly = new Dynamic {
+  fix = false
+  stage = false
+  stash = "none"
+  steps = checks
+}
+
+hooks = new Mapping<String, Dynamic> {
+  ["pre-commit"] = readOnly
+  ["pre-push"] = (readOnly) {
+    steps = new Mapping<String, Dynamic> {
       ["check"] {
-        check = "bun run check"
+        check = "\(bun) check:push"
       }
     }
   }
+  ["check"] = readOnly
   ["fix"] {
     fix = true
-    steps = linters
-  }
-  ["check"] {
-    steps = linters
+    steps = (checks) {
+      ["oxfmt"] {
+        fix = "\(bun) --bun oxfmt --disable-nested-config {{files}}"
+        stage = glob
+      }
+      ["oxlint"] {
+        fix = "\(bun) lint --fix {{files}}"
+        stage = glob
+      }
+    }
   }
 }

@@ -1,3 +1,4 @@
+// Boundary provider layers are built with test keys and no network.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

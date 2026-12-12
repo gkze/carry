@@ -8,9 +8,10 @@ Private, source-only Oxlint rules for Carry. The root export provides the named
 
 This package is vendored from [gkze/universe](https://github.com/gkze/universe)
 `packages/oxlint-plugin` at commit `a6443901d0b63a4762649ead1ab42668f2719e04`.
-Carry owns this copy; the copies do not sync, so port fixes deliberately. Three
+Carry owns this copy; the copies do not sync, so port fixes deliberately. Four
 local changes separate it from the source:
 
+- Test filenames identify the tier. CLI tests document their real boundary.
 - The width options live in [`line-width.ts`](src/rules/line-width.ts) as one
   Effect decoder and its JSON Schema, instead of a generated codec from
   `@carry/schemas`. Oxlint validates the JSON Schema and the decoder reads the
@@ -19,8 +20,8 @@ local changes separate it from the source:
   `@carry/repo-ops/testing`. The Universe-only import-policy test is not carried
   over.
 - Diagnostic tests in [`compact-fixtures.ts`](test/compact-fixtures.ts) and
-  [`split-long-strings.test.ts`](test/split-long-strings.test.ts) pass
-  `--format agent` to `oxlint` so output parsing does not depend on ambient
+  [`split-long-strings.integration.test.ts`](test/split-long-strings.integration.test.ts)
+  pass `--format agent` to `oxlint` so output parsing does not depend on ambient
   environment detection (such as `CLAUDECODE=1`).
 
 ## Split long strings

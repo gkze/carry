@@ -10,12 +10,17 @@
   "type": "module",
   "scripts": {
     "build:npm": "bun run --cwd packages/carry build",
-    "check": "bun run typecheck && bun run lint && bun run format:check && bun run test",
+    "check": "bun run check:push && bun run test:integration && bun run test:e2e",
+    "check:push": "bun run --no-install --no-env-file --sequential typecheck:hook lint format:check test:unit",
     "format": "bun run --bun oxfmt --disable-nested-config .",
-    "format:check": "bun run --bun oxfmt --disable-nested-config --check .",
-    "lint": "bun run --bun oxlint --disable-nested-config .",
-    "test": "bun test --timeout 30000",
-    "typecheck": "tsrs -p tsconfig.json"
+    "format:check": "bun run --no-install --no-env-file --bun oxfmt --disable-nested-config --check .",
+    "lint": "bun run --no-install --no-env-file --bun oxlint --disable-nested-config",
+    "test": "GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 ENTITY_TERMINATION_TIMEOUT='1 second' bun test --timeout 30000",
+    "test:e2e": "bun run test .e2e.test.ts",
+    "test:integration": "bun run test .integration.test.ts",
+    "test:unit": "bun test --no-install --no-env-file .unit.test.ts",
+    "typecheck": "tsrs -p tsconfig.json",
+    "typecheck:hook": "tsrs -p tsconfig.json --noEmit --incremental false"
   },
   "devDependencies": {
     "@carry/oxlint-plugin": "workspace:*",

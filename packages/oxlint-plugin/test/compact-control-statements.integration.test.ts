@@ -1,3 +1,4 @@
+// Boundary the CLI loads the real lint plugin in a temporary project.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

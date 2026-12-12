@@ -12,7 +12,7 @@ import { prepareBase } from "./base";
 import type { BaseInput } from "./base";
 import { attemptCurrent } from "./current";
 import { InvalidPatch } from "./errors";
-import { droppedDependencyReason, unshippable } from "./hold";
+import { blockedBy } from "./hold";
 import { gatherContext } from "./repair-context";
 import { NeedsRepair } from "./repair-state";
 import { snapshotWorktree } from "./repair-turn";
@@ -36,10 +36,7 @@ export const settle = (context: RunContext, input: BaseInput) =>
     const blocked = dependencies.find(
       (id) => input.settled.get(id)?._tag === "Dropped",
     );
-    if (blocked !== undefined)
-      return settled(
-        yield* unshippable(patch, droppedDependencyReason(blocked)),
-      );
+    if (blocked !== undefined) return settled(yield* blockedBy(patch, blocked));
     const captured = context.capture.sources.find(
       (entry) => entry.patch === patch.id,
     );

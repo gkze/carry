@@ -11,19 +11,15 @@
  */
 import { Effect } from "effect";
 
-import type { Plan } from "@carry/domain/plan";
 import { manifestVersion } from "@carry/domain/settlement";
 import type { Settlement, StackManifest } from "@carry/domain/settlement";
 import { setRef } from "@carry/git/refs";
 
 import { build } from "./assemble-build";
 import type { Built } from "./assemble-build";
-import {
-  conflictVictim,
-  droppableShipped,
-  dropWithDependents,
-} from "./assemble-drop";
+import { conflictVictim } from "./assemble-drop";
 import type { Dropping } from "./assemble-drop";
+import { droppableShipped, dropWithDependents } from "./drop-policy";
 import { StackConflict, StackRejected } from "./errors";
 import { applyStrip } from "./replay";
 import { committer, keep, runRef, workspace } from "./run";
@@ -32,7 +28,7 @@ import { checked } from "./steps";
 
 export const assemble = (
   context: RunContext,
-  plan: Plan,
+  plan: Dropping["plan"],
   initial: readonly Settlement[],
 ) =>
   Effect.gen(function* () {

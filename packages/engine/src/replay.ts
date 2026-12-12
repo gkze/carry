@@ -21,6 +21,8 @@ import {
 } from "@carry/git/worktree";
 import type { Worktree } from "@carry/git/worktree";
 
+import { matchesPath } from "./names";
+
 export type Replayed =
   | {
       readonly _tag: "Committed";
@@ -58,13 +60,6 @@ export interface Replay {
   readonly message: (original: string) => string;
   readonly worktree: Worktree;
 }
-
-const escape = (text: string) =>
-  text.replaceAll(/[.+?^${}()|[\]\\]/gu, String.raw`\$&`);
-
-/** Whether `file` matches a rule path, where `*` stays within a component. */
-export const matchesPath = (pattern: string, file: string) =>
-  new RegExp(`^${escape(pattern).replaceAll("*", "[^/]*")}$`, "u").test(file);
 
 /** The rules that cover `file`. */
 export const rulesFor = (rules: readonly Regeneration[], file: string) =>
