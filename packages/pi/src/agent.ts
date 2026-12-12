@@ -21,14 +21,12 @@ import type {
 } from "@earendil-works/pi-agent-core";
 import { createModels } from "@earendil-works/pi-ai";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
-import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
-import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import type { Context } from "effect";
 import { Tool } from "effect/ai";
 import type { Toolkit } from "effect/ai";
 
-import type { ModelProvider, ModelRef } from "@carry/domain/config";
+import type { ModelRef } from "@carry/domain/config";
 import { ModelUnavailable } from "@carry/engine/errors";
 import {
   AgentFailure,
@@ -36,6 +34,8 @@ import {
   RepairAgent,
 } from "@carry/engine/repair-agent";
 import type { RepairTools, TurnResponse } from "@carry/engine/repair-agent";
+
+import { providerFor } from "./providers";
 
 /** A Pi model and the stream function that reaches it. */
 export interface PiRuntime {
@@ -45,11 +45,6 @@ export interface PiRuntime {
   readonly stream: StreamFn;
 }
 
-const providerFactories = {
-  anthropic: anthropicProvider,
-  openai: openaiProvider,
-} satisfies Record<ModelProvider, () => unknown>;
-
 /**
  * The Pi runtime for a policy's typed model reference. Pi resolves the model in
  * its own catalog, so a model Pi does not know is unavailable before any turn.
@@ -57,7 +52,7 @@ const providerFactories = {
 export const piRuntime = (model: ModelRef, apiKey: Redacted.Redacted) =>
   Effect.gen(function* () {
     const models = createModels();
-    models.setProvider(providerFactories[model.provider]());
+    models.setProvider(providerFor(model.provider));
     const found = models.getModel(model.provider, model.name);
     if (found === undefined)
       return yield* new ModelUnavailable({

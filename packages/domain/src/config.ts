@@ -51,7 +51,12 @@ export type Patch = typeof Patch.Type;
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
 /** Supported model providers named in `repair.model`. */
-export const modelProviders = ["anthropic", "openai"] as const;
+export const modelProviders = [
+  "anthropic",
+  "openai",
+  "opencode",
+  "radius",
+] as const;
 export const ModelProvider = Schema.Literals(modelProviders);
 export type ModelProvider = typeof ModelProvider.Type;
 
@@ -63,7 +68,7 @@ export const ModelRef = Schema.Struct({
 export type ModelRef = typeof ModelRef.Type;
 
 const modelPattern = new RegExp(
-  `^(?<provider>${modelProviders.join("|")})/(?<name>[\\w.:-]+)$`,
+  `^(?<provider>${modelProviders.join("|")})/(?<name>[\\w.:/-]+)$`,
   "u",
 );
 

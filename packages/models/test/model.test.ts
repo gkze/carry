@@ -63,3 +63,22 @@ await test("the Pi harness needs the provider key and a model Pi knows", async (
   );
   assert.ok(Exit.isSuccess(built));
 });
+
+await test("opencode and radius providers resolve through Pi and reject effect harness", async () => {
+  const opencode = await buildAgent(
+    { OPENCODE_API_KEY: "test" },
+    "opencode/claude-sonnet-4-6",
+  );
+  assert.ok(Exit.isSuccess(opencode));
+  const radius = await buildAgent(
+    { RADIUS_API_KEY: "test" },
+    "radius/balanced",
+  );
+  assert.ok(Exit.isSuccess(radius));
+  const wrongHarness = await build(
+    { OPENCODE_API_KEY: "test" },
+    "opencode/claude-sonnet-4-6",
+  );
+  assert.ok(Exit.isFailure(wrongHarness));
+  assert.match(String(wrongHarness.cause), /requires repair\.harness = "pi"/u);
+});

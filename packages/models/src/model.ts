@@ -19,9 +19,11 @@ import { ModelUnavailable } from "@carry/engine/errors";
 const keyVariable: Readonly<Record<ModelProvider, string>> = {
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",
+  opencode: "OPENCODE_API_KEY",
+  radius: "RADIUS_API_KEY",
 };
 
-const modelLayer = {
+const effectModelLayer = {
   anthropic: (model: string, key: Config.Config<Redacted.Redacted>) =>
     AnthropicLanguageModel.layer({ model }).pipe(
       Layer.provide(AnthropicClient.layerConfig({ apiKey: key })),
@@ -30,10 +32,7 @@ const modelLayer = {
     OpenAiLanguageModel.layer({ model }).pipe(
       Layer.provide(OpenAiClient.layerConfig({ apiKey: key })),
     ),
-} satisfies Record<
-  ModelProvider,
-  (model: string, key: Config.Config<Redacted.Redacted>) => unknown
->;
+};
 
 /** The provider's API key for `policy`, read from the environment. */
 export const apiKey = (policy: RepairPolicy) =>
@@ -46,8 +45,17 @@ export const apiKey = (policy: RepairPolicy) =>
 /** The model for `policy`, using the provider's key from the environment. */
 export const languageModel = (policy: RepairPolicy) => {
   const { name, provider } = policy.model;
+  if (provider !== "anthropic" && provider !== "openai")
+    return Layer.effect(
+      LanguageModel.LanguageModel,
+      Effect.fail(
+        new ModelUnavailable({
+          reason: `provider ${provider} requires repair.harness = "pi"`,
+        }),
+      ),
+    );
   const key = Config.Redacted(keyVariable[provider]);
-  return modelLayer[provider](name, key).pipe(
+  return effectModelLayer[provider](name, key).pipe(
     Layer.provide(FetchHttpClient.layer),
     Layer.catchTag("ConfigError", (cause) =>
       Layer.effect(
