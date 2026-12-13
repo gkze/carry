@@ -7,7 +7,7 @@
  * between turns: the workflow journal is the only record, so Pi needs none of
  * its own session or durability machinery.
  *
- * Pi vocabulary stays in this module. Carry's tools, their confinement, the
+ * Pi vocabulary stays in this package. Carry's tools, their confinement, the
  * turn's time limit, its retries, and what a response means all stay in the
  * engine; Pi sees the tools only as JSON Schema declarations whose calls are
  * handed back to the Effect toolkit.
@@ -36,6 +36,7 @@ import {
 import type { RepairTools, TurnResponse } from "@carry/engine/repair-agent";
 
 import { providerFor } from "./providers";
+import { transcript } from "./transcript";
 
 /** A Pi model and the stream function that reaches it. */
 export interface PiRuntime {
@@ -65,25 +66,6 @@ export const piRuntime = (model: ModelRef, apiKey: Redacted.Redacted) =>
         models.streamSimple(target, context, options),
     } satisfies PiRuntime;
   });
-
-const roles = Schema.Literals(["system", "user", "assistant", "toolResult"]);
-
-const hasRoles = Schema.is(Schema.Array(Schema.Struct({ role: roles })));
-
-/*
- * Only the roles are checked: Pi owns the rest of its message format, and a
- * decoding schema would strip the fields it does not name. The journal wrote
- * the conversation from Pi's own transcript, so this guards against corrupt
- * run state rather than untrusted input.
- */
-const isTranscript = (value: unknown): value is readonly AgentMessage[] =>
-  hasRoles(value);
-
-/** Journaled messages as Pi messages; anything else is corrupt. */
-const transcript = (history: readonly Schema.Json[]) =>
-  isTranscript(history)
-    ? Effect.succeed(history)
-    : Effect.die(new Error("the journaled Pi conversation is malformed"));
 
 const isJson = Schema.is(Schema.Json);
 

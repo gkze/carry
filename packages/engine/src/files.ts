@@ -118,7 +118,7 @@ export const journalPath = (state: string) => path.join(state, "journal.db");
 export const runsDirectory = (state: string) => path.join(state, "runs");
 
 /** The directory that holds one run's manifest and reports. */
-export const runDirectory = (state: string, run: string) =>
+export const runDirectory = (state: string, run: RunId) =>
   path.join(runsDirectory(state), run);
 
 /** Where a run's manifest is written inside a state directory. */
@@ -134,12 +134,14 @@ export const repairLogPath = (state: string, run: RunId, patch: PatchId) =>
   path.join(runDirectory(state, run), "repairs", `${patch}.json`);
 
 /** Where a run's configuration digest marker is written. */
-export const runMarkerPath = (state: string, run: string) =>
+export const runMarkerPath = (state: string, run: RunId) =>
   path.join(runDirectory(state, run), "config");
 
+export const worktreesRoot = (state: string) => path.join(state, "worktrees");
+
 /** The directory holding one run's linked worktrees. */
-export const worktreesDirectory = (state: string, run: string) =>
-  path.join(state, "worktrees", run);
+export const worktreesDirectory = (state: string, run: RunId) =>
+  path.join(worktreesRoot(state), run);
 
 /** The content-keyed check cache file inside a state directory. */
 export const checkCachePath = (state: string) =>

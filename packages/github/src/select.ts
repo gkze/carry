@@ -4,7 +4,7 @@
  * otherwise the checked direct push. A host that requires atomicity fails
  * closed instead of falling back.
  */
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import type { Redacted } from "effect";
 
 import type { RunId } from "@carry/domain/identifiers";
@@ -12,7 +12,7 @@ import { asGitFailure, PromotionRejected } from "@carry/engine/errors";
 import { direct, RefTransaction } from "@carry/engine/transaction";
 import { open, remoteUrl, tokenCredential } from "@carry/git/repository";
 
-import { parseRemote } from "./remote";
+import { GitHubServer, parseRemote } from "./remote";
 import { github } from "./transaction";
 
 export interface Selection {
@@ -30,13 +30,17 @@ export interface Selection {
 
 export const selectTransaction = (selection: Selection) =>
   Effect.gen(function* () {
-    const { hostname } = yield* Effect.try({
-      catch: () =>
-        new PromotionRejected({
-          reason: `invalid GitHub server URL: ${selection.serverUrl}`,
-        }),
-      try: () => new URL(selection.serverUrl),
-    });
+    const server = yield* Schema.decodeUnknownEffect(GitHubServer)(
+      selection.serverUrl,
+    ).pipe(
+      Effect.mapError(
+        () =>
+          new PromotionRejected({
+            reason: `invalid GitHub server URL: ${selection.serverUrl}`,
+          }),
+      ),
+    );
+    const { hostname } = server;
     const url = yield* open(selection.repository).pipe(
       Effect.flatMap((repository) => remoteUrl(repository, selection.remote)),
       asGitFailure,
@@ -67,7 +71,7 @@ export const selectTransaction = (selection: Selection) =>
         : github({
             endpoint: selection.endpoint,
             repository: selection.repository,
-            serverUrl: selection.serverUrl,
+            serverUrl: server,
             staging: `refs/carry/staging/${selection.run}`,
             target,
             token,

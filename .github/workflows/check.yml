@@ -41,7 +41,18 @@ jobs:
         run: |
           set -euo pipefail
           bun run build:npm
-          (cd packages/carry && bun pm pack --dry-run)
+          consumer=$(mktemp -d)
+          (cd packages/carry && bun pm pack --filename "$consumer/carry.tgz")
+          mkdir -p "$consumer/node_modules/@gkze/carry"
+          tar -xzf "$consumer/carry.tgz" --strip-components=1 -C "$consumer/node_modules/@gkze/carry"
+          (cd "$consumer" && bun --no-install -e '
+            import assert from "node:assert/strict";
+            const { schemas } = await import(`${process.env.GITHUB_WORKSPACE}/packages/carry/src/schemas.ts`);
+            for (const [name, schema] of Object.entries(schemas)) {
+              const published = await import(`@gkze/carry/${name}.schema.json`);
+              assert.deepEqual(published.default, schema);
+            }
+          ')
           bun packages/carry/dist/cli.js --help >/dev/null
 
   action-smoke:

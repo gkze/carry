@@ -8,9 +8,10 @@
  * `refs/pull/`; they return empty for custom namespaces such as
  * `refs/carry/backups/`, whereas `updateRefs` and Git fetch handle all refs.
  */
-import { Effect, Exit, Redacted, Schema } from "effect";
+import { Effect, Exit, Redacted, Result, Schema } from "effect";
 
-import type { Sha } from "@carry/domain/identifiers";
+import { RepositoryId, UpdateRefs } from "#operations";
+import { Sha } from "@carry/domain/identifiers";
 import { ForgeError, PromotionRejected } from "@carry/engine/errors";
 import { RefTransaction } from "@carry/engine/transaction";
 import type { RefChange } from "@carry/engine/transaction";
@@ -18,14 +19,14 @@ import { fetchPattern, fetchRef, push } from "@carry/git/refs";
 import { open, tokenCredential } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
 
-import { isForgeReplyError } from "./remote";
-import type { GitHubRepository } from "./remote";
+import { GitHubEndpoint, isForgeReplyError } from "./remote";
+import type { GitHubRepository, GitHubServer } from "./remote";
 
 /** The length of a SHA-1 object name in hexadecimal digits. */
 const objectNameLength = 40;
 
 /** GitHub's object name for "this ref must not exist" and "delete it". */
-const absent = "0".repeat(objectNameLength);
+const absent = Sha.make("0".repeat(objectNameLength));
 
 export interface GraphQLRequest {
   readonly body: string;
@@ -51,7 +52,7 @@ export interface GitHubOptions {
   readonly repository: string;
   readonly send?: Send;
   /** The server, such as `https://github.com`, for the staging push. */
-  readonly serverUrl: string;
+  readonly serverUrl: typeof GitHubServer.Type;
   /** The ref prefix for this promotion's staging refs. */
   readonly staging: string;
   readonly target: GitHubRepository;
@@ -70,10 +71,6 @@ const Reply = Schema.Struct({
   ),
 });
 
-const RepositoryData = Schema.Struct({
-  repository: Schema.Struct({ id: Schema.String }),
-});
-
 const forgeFailure = (cause: unknown) =>
   new ForgeError({
     reason: cause instanceof Error ? cause.message : String(cause),
@@ -82,18 +79,24 @@ const forgeFailure = (cause: unknown) =>
 const errorsOf = (reply: typeof Reply.Type) =>
   (reply.errors ?? []).map(({ message }) => message).join("; ");
 
-const graphql = (
+const graphql = <Variables>(
   options: GitHubOptions,
-  query: string,
-  variables: Readonly<Record<string, unknown>>,
+  operation: {
+    readonly document: string;
+    readonly variables: Schema.Codec<Variables, unknown>;
+  },
+  input: NoInfer<Variables>,
 ) =>
   Effect.gen(function* () {
+    const variables = yield* Schema.encodeEffect(operation.variables)(
+      input,
+    ).pipe(Effect.mapError(forgeFailure));
     const send: Send = options.send ?? ((url, request) => fetch(url, request));
     const raw = yield* Effect.tryPromise({
       catch: forgeFailure,
       try: async (signal) => {
         const response = await send(options.endpoint, {
-          body: JSON.stringify({ query, variables }),
+          body: JSON.stringify({ query: operation.document, variables }),
           headers: {
             authorization: `bearer ${Redacted.value(options.token)}`,
             "content-type": "application/json",
@@ -114,34 +117,27 @@ const graphql = (
 /** The repository's GraphQL node ID, required by `updateRefs`. */
 const repositoryId = (options: GitHubOptions) =>
   Effect.gen(function* () {
-    const reply = yield* graphql(
-      options,
-      "query($owner: String!, $name: String!) " +
-        "{ repository(owner: $owner, name: $name) { id } }",
-      { name: options.target.name, owner: options.target.owner },
-    );
+    const reply = yield* graphql(options, RepositoryId, options.target);
     if (reply.errors !== undefined && reply.errors.length > 0)
       return yield* new ForgeError({ reason: errorsOf(reply) });
-    const data = yield* Schema.decodeUnknownEffect(RepositoryData)(
+    const data = yield* Schema.decodeUnknownEffect(RepositoryId.result)(
       reply.data,
     ).pipe(Effect.mapError(forgeFailure));
+    if (data.repository === null)
+      return yield* new ForgeError({ reason: "GitHub returned no repository" });
     return data.repository.id;
   });
 
-const refUpdate = (name: string, afterOid: string, beforeOid: string) => ({
+const refUpdate = (name: string, afterOid: Sha, beforeOid: Sha) => ({
   afterOid,
   beforeOid,
   force: true,
   name,
 });
 
-const MutationData = Schema.Struct({
-  updateRefs: Schema.Struct({ clientMutationId: Schema.NullOr(Schema.String) }),
-});
-
 export const github = (options: GitHubOptions) => {
   const { name, owner } = options.target;
-  const serverUrl = options.serverUrl.replace(/\/+$/u, "");
+  const serverUrl = options.serverUrl.href.replace(/\/+$/u, "");
   const remote = `${serverUrl}/${owner}/${name}.git`;
   const credential = tokenCredential(options.token);
   const readFrom = (repository: Repository, refs: readonly string[]) =>
@@ -161,7 +157,15 @@ export const github = (options: GitHubOptions) => {
   const apply = (changes: readonly RefChange[]) =>
     Effect.gen(function* () {
       if (changes.length === 0) return;
-      const id = yield* repositoryId(options);
+      const endpoint = yield* Schema.decodeUnknownEffect(GitHubEndpoint)(
+        options.endpoint,
+      ).pipe(
+        Effect.mapError(
+          () => new ForgeError({ reason: "invalid GitHub GraphQL URL" }),
+        ),
+      );
+      const request = { ...options, endpoint: endpoint.href };
+      const id = yield* repositoryId(request);
       const staged = changes.flatMap((change, index) =>
         change.to === undefined
           ? []
@@ -176,24 +180,18 @@ export const github = (options: GitHubOptions) => {
         ...staged.map(({ ref, to }) => refUpdate(ref, absent, to)),
       ];
       const mutation = Effect.gen(function* () {
-        const reply = yield* graphql(
-          options,
-          "mutation($input: UpdateRefsInput!) " +
-            "{ updateRefs(input: $input) { clientMutationId } }",
-          { input: { refUpdates, repositoryId: id } },
-        );
+        const reply = yield* graphql(request, UpdateRefs, {
+          input: { refUpdates, repositoryId: id },
+        });
         if (reply.errors !== undefined && reply.errors.length > 0)
           return yield* isForgeReplyError(reply.errors)
             ? new ForgeError({ reason: errorsOf(reply) })
             : new PromotionRejected({ reason: errorsOf(reply) });
-        yield* Schema.decodeUnknownEffect(MutationData)(reply.data).pipe(
-          Effect.mapError(
-            () =>
-              new PromotionRejected({
-                reason: "GitHub's reply does not confirm the ref updates",
-              }),
-          ),
-        );
+        const data = Schema.decodeUnknownResult(UpdateRefs.result)(reply.data);
+        if (Result.isFailure(data) || data.success.updateRefs === null)
+          return yield* new PromotionRejected({
+            reason: "GitHub's reply does not confirm the ref updates",
+          });
       });
       const unstage = push(repository, {
         credential,

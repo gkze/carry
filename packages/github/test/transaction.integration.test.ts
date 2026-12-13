@@ -6,9 +6,11 @@ import path from "node:path";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { Effect, Redacted, Result, Schema } from "effect";
 
+import { UpdateRefs } from "#operations";
 import { Sha } from "@carry/domain/identifiers";
 import { RefTransaction } from "@carry/engine/transaction";
 import type { RefChange } from "@carry/engine/transaction";
+import { GitHubServer } from "@carry/github/remote";
 import { github } from "@carry/github/transaction";
 import type { Send } from "@carry/github/transaction";
 import { repositoryTest, git } from "@carry/testing/fixture";
@@ -21,14 +23,6 @@ const Body = Schema.Struct({
   variables: Schema.Record(Schema.String, Schema.Unknown),
 });
 
-const RefUpdates = Schema.Struct({
-  input: Schema.Struct({
-    refUpdates: Schema.Array(
-      Schema.Struct({ afterOid: Schema.String, name: Schema.String }),
-    ),
-  }),
-});
-
 /** A fake HTTP response with the given status and JSON body. */
 const reply = (status: number, value: unknown) =>
   Promise.resolve({
@@ -37,11 +31,15 @@ const reply = (status: number, value: unknown) =>
     status,
   });
 
-type Behaviour = "honest" | "http-error" | "no-data" | "ignores-update";
+type Behaviour =
+  | "honest"
+  | "http-error"
+  | "ignores-update"
+  | { readonly mutation: unknown };
 
 const setup = async (repositories: Repositories) => {
   /** A bare repository laid out like a server path, for the staging push. */
-  const server = path.join(repositories.root, "server");
+  const server = path.join(repositories.root, "local server");
   const serverRepository = path.join(server, "gkze/fork.git");
   await fs.mkdir(path.join(server, "gkze"), { recursive: true });
   await git(repositories.root, "init", "--quiet", "--bare", serverRepository);
@@ -70,9 +68,10 @@ const setup = async (repositories: Repositories) => {
       requests.push(body);
       if (behaviour === "http-error") return reply(502, {});
       if (body.query.startsWith("mutation")) {
-        if (behaviour === "no-data") return reply(200, { data: null });
+        if (typeof behaviour === "object")
+          return reply(200, behaviour.mutation);
         if (behaviour === "honest")
-          for (const update of Schema.decodeUnknownSync(RefUpdates)(
+          for (const update of Schema.decodeUnknownSync(UpdateRefs.variables)(
             body.variables,
           ).input.refUpdates)
             await git(
@@ -94,7 +93,7 @@ const setup = async (repositories: Repositories) => {
       endpoint: "https://api.example/graphql",
       repository: repositories.checkout,
       send,
-      serverUrl: `file://${server}`,
+      serverUrl: Schema.decodeUnknownSync(GitHubServer)(`file://${server}`),
       staging: "refs/carry/staging/r1",
       target: { name: "fork", owner: "gkze" },
       token: Redacted.make("secret"),
@@ -157,6 +156,7 @@ await repositoryTest(
     );
     const mutation = requests.find(({ query }) => query.startsWith("mutation"));
     assert.ok(mutation !== undefined);
+    assert.deepEqual(requests[0]?.variables, { name: "fork", owner: "gkze" });
     assert.deepEqual(mutation.variables, {
       input: {
         refUpdates: [
@@ -225,18 +225,31 @@ await repositoryTest(
 );
 
 await repositoryTest(
-  "a reply without the mutation's result rejects and unstages",
+  "missing GraphQL results fail closed and staging is cleaned up",
   async (repositories) => {
     const { upstream, applyWith, fakeGitHub, stagingRefs } =
       await setup(repositories);
+    const changes = [{ ref: "refs/heads/published", to: upstream }];
+    const missing = await applyWith(
+      () => reply(200, { data: { repository: null } }),
+      changes,
+    );
+    assert.ok(Result.isFailure(missing));
+    assert.equal(missing.failure._tag, "ForgeError");
 
-    const { send } = fakeGitHub("no-data");
-    const result = await applyWith(send, [
-      { ref: "refs/heads/published", to: upstream },
-    ]);
-    assert.ok(Result.isFailure(result));
-    assert.equal(result.failure._tag, "PromotionRejected");
-    assert.deepEqual(await stagingRefs(), []);
+    const data = { updateRefs: null };
+    const forbidden = { message: "access denied", type: "FORBIDDEN" };
+    for (const [mutation, expected] of [
+      [{ data: null }, "PromotionRejected"],
+      [{ data }, "PromotionRejected"],
+      [{ data, errors: [{ message: "lease mismatch" }] }, "PromotionRejected"],
+      [{ data, errors: [forbidden] }, "ForgeError"],
+    ] as const) {
+      const result = await applyWith(fakeGitHub({ mutation }).send, changes);
+      assert.ok(Result.isFailure(result));
+      assert.equal(result.failure._tag, expected);
+      assert.deepEqual(await stagingRefs(), []);
+    }
   },
 );
 

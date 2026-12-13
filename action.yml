@@ -99,7 +99,10 @@ runs:
     - name: Install Carry
       shell: bash
       working-directory: ${{ github.action_path }}
-      run: bun install --frozen-lockfile --production
+      # The GitHub adapter generates its operation schemas at install time.
+      run:
+        bun install --frozen-lockfile --filter @carry/github-action --filter
+        @carry/github
 
     - name: Run Carry
       id: carry

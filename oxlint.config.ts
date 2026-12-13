@@ -218,6 +218,8 @@ export default defineConfig({
                   "Effect",
                   "Exit",
                   "Fiber",
+                  // JSON Schema projection is deterministic and needs no I/O.
+                  "JsonSchema",
                   "Option",
                   "Result",
                   "Schema",

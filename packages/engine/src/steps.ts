@@ -66,7 +66,9 @@ export const refreshReplay = (
   regenerate: regenerator(context),
 });
 
-const CacheFile = Schema.Record(Schema.String, Schema.Literal(true));
+const CacheFile = Schema.fromJsonString(
+  Schema.Record(Schema.String, Schema.Literal(true)),
+);
 
 const cacheKey = (
   context: RunContext,
@@ -85,17 +87,16 @@ const cacheKey = (
 
 const readCache = (file: string) =>
   FileSystem.FileSystem.use((fs) => fs.readFileString(file)).pipe(
-    Effect.flatMap(
-      Schema.decodeUnknownEffect(Schema.fromJsonString(CacheFile)),
-    ),
-    Effect.orElseSucceed((): Readonly<Record<string, true>> => ({})),
+    Effect.flatMap(Schema.decodeUnknownEffect(CacheFile)),
+    Effect.orElseSucceed((): typeof CacheFile.Type => ({})),
   );
 
 const recordPass = (file: string, key: string) =>
   readCache(file).pipe(
     Effect.flatMap((cache) =>
-      writeFileAtomic(file, JSON.stringify({ ...cache, [key]: true })),
+      Schema.encodeEffect(CacheFile)({ ...cache, [key]: true }),
     ),
+    Effect.flatMap((encoded) => writeFileAtomic(file, encoded)),
     Effect.tapError((error) =>
       Effect.logWarning(
         `could not update check cache ${file}: ${error.message}`,

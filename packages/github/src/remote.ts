@@ -1,9 +1,22 @@
 /* Which GitHub repository a fork remote names. */
+import { Schema } from "effect";
 
-export interface GitHubRepository {
-  readonly name: string;
-  readonly owner: string;
-}
+export const GitHubRepository = Schema.Struct({
+  name: Schema.NonEmptyString,
+  owner: Schema.NonEmptyString,
+});
+export type GitHubRepository = typeof GitHubRepository.Type;
+
+const transportUrl = (...protocols: readonly string[]) =>
+  Schema.URLFromString.check(
+    Schema.makeFilter(({ protocol }) => protocols.includes(protocol)),
+  );
+
+export const GitHubServer = transportUrl("https:", "http:", "file:").pipe(
+  Schema.check(Schema.makeFilter(({ href }) => !/[?#]/u.test(href))),
+  Schema.brand("GitHubServer"),
+);
+export const GitHubEndpoint = transportUrl("https:", "http:");
 
 const pathPattern = /^\/?(?<owner>[\w.-]+)\/(?<name>[\w.-]+?)(?:\.git)?\/?$/u;
 
@@ -21,10 +34,8 @@ export const parseRemote = (
   const remoteHost = scp?.["at"] ?? parsed?.hostname;
   const remotePath = scp?.["rest"] ?? parsed?.pathname;
   if (remoteHost?.toLowerCase() !== host.toLowerCase()) return undefined;
-  const { name, owner } = pathPattern.exec(remotePath ?? "")?.groups ?? {};
-  return owner === undefined || name === undefined
-    ? undefined
-    : { name, owner };
+  const groups = pathPattern.exec(remotePath ?? "")?.groups;
+  return Schema.is(GitHubRepository)(groups) ? { ...groups } : undefined;
 };
 
 const forgeErrorTypes = new Set([

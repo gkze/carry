@@ -11,7 +11,7 @@ await test("reports escape workflow-command syntax", () => {
   assert.equal(escapeProperty("Held a: b,c"), "Held a%3A b%2Cc");
   const manifest = Schema.decodeUnknownSync(StackManifest)({
     candidate: "0".repeat(40),
-    config: "digest",
+    config: "a".repeat(64),
     run: "r",
     settlements: [
       { _tag: "Dropped", patch: "alpha", reason: "100%\n::stop-commands::x" },

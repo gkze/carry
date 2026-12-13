@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 
 import { CarryConfig } from "@carry/domain/config";
 import type { Patch } from "@carry/domain/config";
-import { PatchId, RunId, Sha } from "@carry/domain/identifiers";
+import { ConfigDigest, PatchId, RunId, Sha } from "@carry/domain/identifiers";
 import type { Identity } from "@carry/git/history";
 import { setRef } from "@carry/git/refs";
 import { open } from "@carry/git/repository";
@@ -32,7 +32,7 @@ export type RefreshPayload = typeof RefreshPayload.Type;
 /** The run's inputs, fixed once so every later step agrees on them. */
 export const Capture = Schema.Struct({
   /** The digest of the run's configuration; see `configDigest`. */
-  config: Schema.String,
+  config: ConfigDigest,
   /** The published branch's tip, absent before the first promotion. */
   previous: Schema.optionalKey(Sha),
   sources: Schema.Array(Schema.Struct({ patch: PatchId, source: Sha })),
@@ -62,7 +62,7 @@ export interface Attempt {
 }
 
 /** Refs a run owns locally; none of them is ever pushed. */
-export const runRefPrefix = (run: string) => `refs/carry/runs/${run}/`;
+export const runRefPrefix = (run: RunId) => `refs/carry/runs/${run}/`;
 
 /** One ref a run owns locally; none of them is ever pushed. */
 export const runRef = (run: RunId, name: string) =>

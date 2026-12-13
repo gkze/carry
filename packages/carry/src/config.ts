@@ -14,5 +14,11 @@ export {
   RepairPolicy,
   Retention,
 } from "@carry/domain/config";
-export { BranchName, PatchId, RunId, Sha } from "@carry/domain/identifiers";
+export {
+  BranchName,
+  ConfigDigest,
+  PatchId,
+  RunId,
+  Sha,
+} from "@carry/domain/identifiers";
 export { Settlement, StackManifest } from "@carry/domain/settlement";

@@ -12,6 +12,7 @@ import { openWorktree, removeWorktree } from "@carry/git/worktree";
 
 import { derive } from "./derive";
 import type { Derivation } from "./derive";
+import { worktreesRoot } from "./files";
 
 /** Hex digits of the candidate's digest in the worktree's name. */
 const nameDigits = 12;
@@ -30,7 +31,7 @@ export const deriveCandidate = (
   return Effect.acquireUseRelease(
     openWorktree(repository, {
       at: manifest.upstream,
-      directory: path.join(state, "worktrees", "promote", name),
+      directory: path.join(worktreesRoot(state), "promote", name),
       name,
     }),
     (worktree) => derive({ ...derivation, worktree }),

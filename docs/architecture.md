@@ -64,7 +64,12 @@ The host holds a lock on the state directory for the whole run and records each
 run's configuration digest; a run identity reused under another configuration is
 refused. After each settlement it writes `runs/<run>/progress.json`, and each
 repair writes `runs/<run>/repairs/<id>.json`, so a failed run explains how far
-it got. Runs beyond `retention.runs` are pruned afterwards.
+it got. Runs beyond `retention.runs` are pruned afterwards. Only real run
+directories with a valid run ID and a regular `config` marker containing a
+SHA-256 digest count toward retention. Unknown entries and links stay in place.
+Refresh and pruning refuse linked `runs` or `worktrees` roots. Refresh also
+rejects a linked run directory or marker. Pruning removes the marker last so the
+next pass can find and finish an interrupted cleanup.
 
 ### Outages
 
@@ -137,6 +142,13 @@ otherwise direct, unless atomicity is required (the Action's default), in which
 case promotion fails closed. The promotion result reports which guarantee
 applied.
 
+`@effect/graphql-generator` derives the operation documents, variables and
+result schemas from
+[Carry's operations](../packages/github/graphql/operations.graphql) and the
+pinned Octokit schema at install time. Carry maps `GitObjectID` to `Sha` and
+handles GraphQL errors before decoding the result, so a rejected lease stays
+distinct from a forge outage even when GitHub returns null data.
+
 ## Repair
 
 Repair is an agent loop expressed as workflow steps. Carry owns the loop, the
@@ -161,7 +173,9 @@ from the host's environment:
   model's first answer with `finishTurn`, and returns Pi's transcript. Carry's
   Effect toolkit is handed to Pi as JSON Schema tools whose calls run back
   through the toolkit, so both runtimes run the same confined tools. The model
-  must be in Pi's built-in catalog.
+  must be in Pi's built-in catalog. Pi exposes message types without runtime
+  codecs, so [the adapter](../packages/pi/src/transcript.ts) checks the journal
+  against handwritten Effect schemas in place to preserve provider extensions.
 
 When a patch's current revision conflicts or fails its checks,
 [`settle/<id>`](../packages/engine/src/settle.ts) returns `NeedsRepair`. It
@@ -223,7 +237,7 @@ an empty one.
 | Atomic promotion       | GitHub `updateRefs` with `beforeOid` leases                                          | libgit2 push with a negotiation-callback lease                | Probed: an exception in `pushNegotiation` does not abort the push, so libgit2 cannot enforce a lease or atomicity.                                                                                                                                                                                                                                                                             |
 | Trailer handling       | A strict subset in TypeScript: the final paragraph, every line `Token: value`        | Git's full trailer rules                                      | The bindings expose no trailer parser. Carry writes only the strict form, so reading it back is exact.                                                                                                                                                                                                                                                                                         |
 | Patch diffs for repair | jsdiff from both sides of each changed file                                          | `Diff.print`                                                  | es-git prints diffs without line origins (`+`, `-`, ` `), which makes them ambiguous.                                                                                                                                                                                                                                                                                                          |
-| Action packaging       | Composite action: setup-bun, `bun install --production`, run source                  | A bundled `node24` action with committed `dist/`              | `bun:sqlite` needs Bun, and nothing derived has to be committed or kept fresh. The cost is a cached install per run.                                                                                                                                                                                                                                                                           |
+| Action packaging       | Composite action: setup-bun, filtered frozen install, run source                     | A bundled `node24` action with committed `dist/`              | `bun:sqlite` needs Bun. Installing the Action and GitHub workspaces includes the generator without committing derived files.                                                                                                                                                                                                                                                                   |
 | Lint policy            | `@carry/oxlint-plugin` and the root policy vendored from gkze/universe at `a6443901` | Depending on a published package                              | None is published. The copy records its provenance and local changes in its README.                                                                                                                                                                                                                                                                                                            |
 | Repair harness         | A `RepairAgent` port with Effect AI and Pi 1.5.2 (`pi-agent-core`, `pi-ai`) adapters | Pi's `pi-coding-agent` tools and compaction; Claude Agent SDK | Pi's loop runs one turn from a supplied transcript and stops on `finishTurn`, so it fits one turn per activity with no second journal. `pi-coding-agent` exposes only its whole package (TUI, MCP, native image code), its tools are not confined to the worktree, and its search tools download `rg` and `fd` at run time. The Claude Agent SDK keeps its own sessions and runs a subprocess. |
 | Library declarations   | `skipLibCheck: true` in the root `tsconfig.json`                                     | Fully checked `.d.ts`                                         | effect 4.1.3 references `globalThis.Transferable`, which no lib can expose. Carry's sources stay fully checked.                                                                                                                                                                                                                                                                                |

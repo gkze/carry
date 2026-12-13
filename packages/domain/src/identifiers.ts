@@ -11,6 +11,12 @@ export const Sha = Schema.String.check(
 ).pipe(Schema.brand("Sha"));
 export type Sha = typeof Sha.Type;
 
+/** SHA-256 of the configuration policy recorded in a run and its manifest. */
+export const ConfigDigest = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{64}$/u),
+).pipe(Schema.brand("ConfigDigest"));
+export type ConfigDigest = typeof ConfigDigest.Type;
+
 /** A patch's stable identity, also written to its `Patch-Id` trailer. */
 export const PatchId = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9-]*$/u),

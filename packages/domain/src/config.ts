@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 
 import { Effect, Schema, SchemaGetter } from "effect";
 
-import { BranchName, PatchId } from "./identifiers";
+import { BranchName, ConfigDigest, PatchId } from "./identifiers";
 
 const none = <A>() => Effect.succeed<readonly A[]>([]);
 const no = Effect.succeed(false);
@@ -168,8 +168,9 @@ export const Retention = Schema.Struct({
 });
 export type Retention = typeof Retention.Type;
 
-/** Safe relative path for `strip`: no leading slash, `..`, or `.git`. */
-const stripPathPattern = /^(?!\/)(?!.*(?:^|\/)(?:\.\.|\.git)(?:\/|$)).+$/iu;
+/** Spell out `.git` case variants because JSON Schema has no regex flags. */
+const stripPathPattern =
+  /^(?!\/)(?!.*(?:^|\/)(?:\.\.|\.[gG][iI][tT])(?:\/|$)).+$/u;
 
 export const StripPath = Schema.NonEmptyString.check(
   Schema.isPattern(stripPathPattern),
@@ -256,16 +257,18 @@ const canonicalize = (value: unknown): unknown => {
  */
 export const configDigest = (config: CarryConfig) => {
   const { retention: _retention, ...policy } = config;
-  return createHash("sha256")
-    .update(
-      JSON.stringify(
-        canonicalize({
-          ...policy,
-          patches: policy.patches.map(
-            ({ description: _description, ...patch }) => patch,
-          ),
-        }),
-      ),
-    )
-    .digest("hex");
+  return ConfigDigest.make(
+    createHash("sha256")
+      .update(
+        JSON.stringify(
+          canonicalize({
+            ...policy,
+            patches: policy.patches.map(
+              ({ description: _description, ...patch }) => patch,
+            ),
+          }),
+        ),
+      )
+      .digest("hex"),
+  );
 };

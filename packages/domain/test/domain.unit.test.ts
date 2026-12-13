@@ -113,7 +113,7 @@ await test("coverage rejects manifests that disagree with the plan", () => {
   ) =>
     Schema.decodeUnknownSync(StackManifest)({
       candidate: sha("f"),
-      config: "digest",
+      config: "a".repeat(64),
       run: "r",
       settlements,
       stack,
@@ -139,6 +139,8 @@ await test("coverage rejects manifests that disagree with the plan", () => {
     ],
   );
   assert.ok(Result.isSuccess(checkCoverage(planned.success, consistent)));
+  for (const config of [sha("a"), "Z".repeat(64), "a".repeat(65)])
+    assert.ok(!Schema.is(StackManifest)({ ...consistent, config }));
   const orphan = manifest(
     [
       accepted("a", "1"),

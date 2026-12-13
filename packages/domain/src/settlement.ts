@@ -5,7 +5,7 @@
  */
 import { Result, Schema } from "effect";
 
-import { PatchId, RunId, Sha } from "./identifiers";
+import { ConfigDigest, PatchId, RunId, Sha } from "./identifiers";
 import type { Plan } from "./plan";
 
 /**
@@ -94,7 +94,7 @@ export const StackManifest = Schema.Struct({
   /** The published stack's new tip. */
   candidate: Sha,
   /** The {@link configDigest} of the configuration the run used. */
-  config: Schema.String,
+  config: ConfigDigest,
   /** The published branch's tip this stack replaces; absent at first. */
   previous: Schema.optionalKey(Sha),
   run: RunId,

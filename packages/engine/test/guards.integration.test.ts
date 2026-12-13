@@ -13,7 +13,7 @@ import { after, test } from "node:test";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { Effect, Exit, Option, Schema, Stream } from "effect";
 
-import { RunId } from "@carry/domain/identifiers";
+import { ConfigDigest, RunId } from "@carry/domain/identifiers";
 
 import { timedOutStatus } from "../src/check-policy";
 import { RepairToolkit, repairHandlers } from "../src/repair-tools";
@@ -162,6 +162,15 @@ await test("one process holds a state directory, and runs keep their policy", as
   assert.ok(Exit.isFailure(inner));
   assert.match(String(inner.cause), /StateConflict/u);
 
+  const incomplete = `${String(process.pid)}:incomplete`;
+  await fs.writeFile(path.join(state, "lock"), incomplete);
+  assert.ok(
+    Exit.isFailure(
+      await Effect.runPromiseExit(withStateLock(state, Effect.void)),
+    ),
+  );
+  assert.equal(await fs.readFile(path.join(state, "lock"), "utf8"), incomplete);
+
   /* A lock left by a process that exited is taken over. */
   await fs.writeFile(path.join(state, "lock"), "999999999");
   const stale = await Effect.runPromiseExit(withStateLock(state, Effect.void));
@@ -170,7 +179,9 @@ await test("one process holds a state directory, and runs keep their policy", as
   const run1 = Schema.decodeUnknownSync(RunId)("guarded");
   const claim = (digest: string) =>
     Effect.runPromiseExit(
-      claimRun(state, run1, digest).pipe(Effect.provide(BunServices.layer)),
+      claimRun(state, run1, ConfigDigest.make(digest.repeat(64))).pipe(
+        Effect.provide(BunServices.layer),
+      ),
     );
   assert.ok(Exit.isSuccess(await claim("a")));
   assert.ok(Exit.isSuccess(await claim("a")));

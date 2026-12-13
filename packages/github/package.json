@@ -4,10 +4,16 @@
   "private": true,
   "description": "Moves a fork's refs atomically through GitHub's API.",
   "type": "module",
+  "imports": {
+    "#operations": "./graphql/operations.graphql.ts"
+  },
   "exports": {
     "./remote": "./src/remote.ts",
     "./select": "./src/select.ts",
     "./transaction": "./src/transaction.ts"
+  },
+  "scripts": {
+    "postinstall": "bun run --no-install --bun graphqlgen"
   },
   "dependencies": {
     "@carry/domain": "workspace:*",
@@ -17,6 +23,9 @@
   },
   "devDependencies": {
     "@carry/testing": "workspace:*",
-    "@effect/platform-bun": "catalog:"
+    "@effect/graphql-generator": "catalog:",
+    "@effect/platform-bun": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@octokit/graphql-schema": "catalog:"
   }
 }

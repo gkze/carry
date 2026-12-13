@@ -7,9 +7,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { StateConflict } from "./errors";
+import { Holder, LockToken } from "./lock-token";
 
 const lockFile = (state: string) => path.join(state, "lock");
 const takeoverFile = (state: string) => path.join(state, "lock.takeover");
@@ -55,16 +56,21 @@ type LockStatus =
   | { readonly _tag: "Live"; readonly pid: number }
   | { readonly _tag: "Stale" };
 
-const pidPattern = /^(?<pid>[1-9]\d*)(?::|$)/u;
+const decodeToken = Schema.decodeUnknownOption(LockToken);
+const decodeHolder = Schema.decodeUnknownOption(Holder);
+const encodeToken = Schema.encodeEffect(LockToken);
 
 /** Inspect the lock at `file`: absent, live holder, or stale. */
 const inspectLock = async (file: string): Promise<LockStatus> => {
   try {
     const content = (await fs.readFile(file, "utf8")).trim();
-    const raw = pidPattern.exec(content)?.groups?.["pid"];
-    const holder = raw === undefined ? 0 : Math.trunc(Number(raw));
-    return holder > 0 && running(holder)
-      ? { _tag: "Live", pid: holder }
+    // Even an incomplete token must not displace a live holder.
+    const holder = Option.match(decodeToken(content), {
+      onNone: () => decodeHolder(content.split(":", 1)[0]),
+      onSome: ([pid]) => Option.some(pid),
+    });
+    return Option.isSome(holder) && running(holder.value)
+      ? { _tag: "Live", pid: holder.value }
       : { _tag: "Stale" };
   } catch (error) {
     if (errorCode(error) === "ENOENT") return { _tag: "Absent" };
@@ -161,7 +167,11 @@ export const withStateLock = <A, E, R>(
 ) =>
   Effect.acquireUseRelease(
     Effect.gen(function* () {
-      const token = `${String(process.pid)}:${crypto.randomUUID()}`;
+      const token = yield* encodeToken([
+        process.pid,
+        ":",
+        crypto.randomUUID(),
+      ]).pipe(Effect.orDie);
       yield* Effect.tryPromise({
         catch: (cause) =>
           new StateConflict({

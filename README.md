@@ -200,6 +200,14 @@ Subpath exports: `@gkze/carry/program`, `@gkze/carry/files`,
 `@gkze/carry/authoring`, `@gkze/carry/github`, `@gkze/carry/models`,
 `@gkze/carry/config`, `@gkze/carry/errors`.
 
+The npm build generates `@gkze/carry/config.schema.json` and
+`@gkze/carry/manifest.schema.json` from the same Effect schemas that read those
+files. Associate `.carry/config.json` with the config schema in your editor
+settings. An inline `$schema` property would fail strict decoding.
+
+The program API expects decoded values. Use `loadConfig` and `loadManifest` for
+files and decode external identifiers before calling the engine.
+
 ```ts
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { RunId } from "@gkze/carry/config";
@@ -263,6 +271,10 @@ bun run check        # typecheck (tsrs), lint, format check, tests
 bun run build:npm    # build @gkze/carry
 bun run format       # apply Oxfmt
 ```
+
+`bun install` generates the GitHub operation codecs locally from the pinned
+Octokit schema. Run it again after changing the GraphQL documents or generator
+config. Both `check` and `build:npm` reject stale output.
 
 ### Read-only Git hooks
 
