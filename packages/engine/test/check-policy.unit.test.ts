@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 
 import {
   commandEnvironment,
+  checkLaunch,
   withDeadline,
   timedOutStatus,
 } from "../src/check-policy";
@@ -32,4 +33,38 @@ await test("a stalled check is interrupted at the configured deadline", async ()
     assert.equal(result.exitCode, timedOutStatus);
   });
   await Effect.runPromise(program.pipe(Effect.provide(TestClock.layer())));
+});
+
+await test("sandboxed checks isolate the worktree, network and host environment", () => {
+  const policy = {
+    environment: ["CI"],
+    sandbox: "bubblewrap" as const,
+    timeoutMinutes: 1,
+  };
+  const source = {
+    CARRY_TOKEN: "secret",
+    CI: "yes",
+    HOME: "/home/private",
+    PATH: "/host",
+  };
+  const command = ["tool", "a; b"] as const;
+  const launch = checkLaunch(
+    policy,
+    { command, directory: "/repo/tree" },
+    source,
+  );
+  assert.equal(launch.program, "/usr/bin/bwrap");
+  assert.ok(launch.args.includes("--unshare-all"));
+  assert.ok(launch.args.includes("--die-with-parent"));
+  const bind = launch.args.indexOf("--bind");
+  assert.deepEqual(launch.args.slice(bind, bind + 3), [
+    "--bind",
+    "/repo/tree",
+    "/work",
+  ]);
+  assert.deepEqual(launch.args.slice(-3), ["--", ...command]);
+  assert.equal(launch.env["CI"], "yes");
+  assert.equal(launch.env["HOME"], "/tmp");
+  assert.equal(launch.env["CARRY_TOKEN"], undefined);
+  assert.equal(launch.env["PATH"]?.includes("/host"), false);
 });

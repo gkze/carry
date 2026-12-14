@@ -1,6 +1,6 @@
 /* Reading commits: messages, authorship, parents, ranges, and changes. */
 import { createTwoFilesPatch } from "diff";
-import { Effect } from "effect";
+import { Effect, Stream } from "effect";
 import type * as Es from "es-git";
 
 import type { Sha } from "@carry/domain/identifiers";
@@ -44,12 +44,13 @@ export const commit = (repository: Repository, id: Sha) =>
   });
 
 /** Collect a revision walk, newest first. */
-const collect = (walk: Es.Revwalk) => {
-  const ids: string[] = [];
-  for (let next = walk.next(); typeof next === "string"; next = walk.next())
-    ids.push(next);
-  return ids;
-};
+const collect = (walk: Es.Revwalk) =>
+  Stream.unfold(walk, (cursor) =>
+    Effect.sync(() => {
+      const next = cursor.next();
+      return typeof next === "string" ? ([next, cursor] as const) : undefined;
+    }),
+  ).pipe(Stream.runCollect);
 
 /** Commits reachable from `include` but not from `exclude`, newest first. */
 export const range = (
@@ -59,10 +60,11 @@ export const range = (
 ) =>
   attempt("walk history", () => {
     const walk = repository.revwalk();
-    for (const id of include) walk.push(id);
-    for (const id of exclude) walk.hide(id);
-    return collect(walk);
+    include.map((id) => walk.push(id));
+    exclude.map((id) => walk.hide(id));
+    return walk;
   }).pipe(
+    Effect.flatMap(collect),
     Effect.flatMap((ids) =>
       Effect.all(ids.map((id) => toSha("walk history", id))),
     ),
@@ -120,14 +122,11 @@ export const parent = (repository: Repository, id: Sha) =>
     }
   });
 
-const deltaPaths = (diff: Es.Diff) => {
-  const paths: string[] = [];
-  for (const delta of diff.deltas()) {
-    const path = delta.newFile().path() ?? delta.oldFile().path();
-    if (path !== null) paths.push(path);
-  }
-  return paths;
-};
+const deltaPaths = (diff: Es.Diff) =>
+  [...diff.deltas()].flatMap((delta) => {
+    const filePath = delta.newFile().path() ?? delta.oldFile().path();
+    return filePath === null ? [] : [filePath];
+  });
 
 const diffWithParent = (repository: Repository, id: Sha, from: Sha) =>
   attempt(`diff ${id}`, () =>
@@ -225,28 +224,39 @@ export const commitsTouching = (repository: Repository, query: Touching) =>
   Effect.gen(function* () {
     const wanted = new Set(query.paths);
     const ids = yield* range(repository, [query.to], [query.from]);
-    const found: UpstreamCommit[] = [];
-    let truncated = false;
-    for (const id of ids.slice(0, query.scan)) {
-      if (found.length === query.limit) {
-        truncated = true;
-        break;
-      }
-      const from = yield* singleParent(repository, id);
-      const paths =
-        from._tag === "Parent"
-          ? deltaPaths(yield* diffWithParent(repository, id, from.sha))
-          : [];
-      if (paths.some((path) => wanted.has(path))) {
-        const info = yield* commit(repository, id);
-        found.push({
-          commit: id,
-          paths,
-          subject: info.message.split("\n", 1)[0] ?? "",
+    const scanned = yield* Effect.reduce(
+      ids.slice(0, query.scan),
+      () => ({ commits: [] as readonly UpstreamCommit[], truncated: false }),
+      (state, id) => {
+        if (state.truncated) return Effect.succeed(state);
+        if (state.commits.length === query.limit)
+          return Effect.succeed({ ...state, truncated: true });
+        return Effect.gen(function* () {
+          const from = yield* singleParent(repository, id);
+          const paths =
+            from._tag === "Parent"
+              ? deltaPaths(yield* diffWithParent(repository, id, from.sha))
+              : [];
+          if (!paths.some((filePath) => wanted.has(filePath))) return state;
+          const info = yield* commit(repository, id);
+          return {
+            commits: [
+              ...state.commits,
+              {
+                commit: id,
+                paths,
+                subject: info.message.split("\n", 1)[0] ?? "",
+              },
+            ],
+            truncated: false,
+          };
         });
-      }
-    }
-    return { commits: found, complete: ids.length <= query.scan && !truncated };
+      },
+    );
+    return {
+      commits: scanned.commits,
+      complete: ids.length <= query.scan && !scanned.truncated,
+    };
   });
 
 export interface NewCommit {

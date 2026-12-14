@@ -1,0 +1,161 @@
+# Opt-in GitHub attention issue reporting for Carry. Copy this reusable
+# workflow to the fork's control branch as .github/workflows/attention.yml, then
+# call it from your Carry workflow after `refresh`:
+#
+#   attention:
+#     needs: [refresh]
+#     permissions:
+#       issues: write
+#     uses: ./.github/workflows/attention.yml
+#     with:
+#       held: ${{ needs.refresh.outputs.held }}
+#       dropped: ${{ needs.refresh.outputs.dropped }}
+#
+# Ensure the `refresh` job exposes `held` and `dropped` from the `gkze/carry`
+# refresh step. This workflow checks out no code and runs no third-party
+# actions; it uses `gh api` with `issues: write` only to maintain one
+# `github-actions[bot]` issue marked with `<!-- carry:attention -->`.
+name: Carry Attention
+
+on:
+  workflow_call:
+    inputs:
+      held:
+        description: Comma-separated patch IDs held at their published revision.
+        required: false
+        default: ""
+        type: string
+      dropped:
+        description: Comma-separated patch IDs dropped from the stack.
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+jobs:
+  attention:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: carry-attention
+      cancel-in-progress: false
+    steps:
+      - name: Sync Carry attention issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CARRY_HELD: ${{ inputs.held }}
+          CARRY_DROPPED: ${{ inputs.dropped }}
+        run: |
+          set -euo pipefail
+
+          marker='<!-- carry:attention -->'
+          title='Carry: patches need attention'
+          run_url="${GITHUB_SERVER_URL%/}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          plan="$(
+            jq -n \
+              --arg held "${CARRY_HELD:-}" \
+              --arg dropped "${CARRY_DROPPED:-}" \
+              --arg marker "$marker" \
+              --arg run_url "$run_url" '
+              def parse_list:
+                split(",")
+                | map(gsub("^[ \t\r\n]+|[ \t\r\n]+$"; ""))
+                | map(select(length > 0))
+                | reduce .[] as $item (
+                    [];
+                    if index($item) then . else . + [$item] end
+                  );
+
+              def code_span:
+                gsub("[\r\n]+"; " ")
+                | ([scan("`+") | length] | max // 0) as $n
+                | ("`" * ($n + 1)) as $fence
+                | if startswith("`") or endswith("`") or startswith(" ") or endswith(" ")
+                  then "\($fence) \(.) \($fence)"
+                  else "\($fence)\(.)\($fence)"
+                  end;
+
+              def section($heading; $items):
+                if ($items | length) == 0 then empty
+                else "### \($heading)\n\n" + ($items | map("- " + code_span) | join("\n"))
+                end;
+
+              ($held | parse_list) as $held_list
+              | ($dropped | parse_list) as $dropped_list
+              | {
+                  needs_attention: (($held_list | length) + ($dropped_list | length) > 0),
+                  open_body: (
+                    [
+                      $marker,
+                      "Carry completed a run with patches that need attention.",
+                      section("Held patches"; $held_list),
+                      section("Dropped patches"; $dropped_list),
+                      "Review details, annotations, and artifacts in the [workflow run](\($run_url))."
+                    ] | join("\n\n")
+                  ),
+                  closed_body: (
+                    [
+                      $marker,
+                      "No Carry patches currently need attention.",
+                      "Cleared by the [workflow run](\($run_url))."
+                    ] | join("\n\n")
+                  )
+                }
+            '
+          )"
+
+          existing="$(
+            gh api \
+              --paginate \
+              --slurp \
+              "repos/${GITHUB_REPOSITORY}/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" \
+            | jq -c --arg marker "$marker" '
+                [.[][]]
+                | map(
+                    select(
+                      .pull_request == null
+                      and .user.login == "github-actions[bot]"
+                      and ((.body // "") | contains($marker))
+                    )
+                  )
+                | sort_by([(.state != "open"), .number])
+                | .[0] // empty
+                | { number, state }
+              '
+          )"
+
+          issue_number=""
+          issue_state=""
+          if [[ -n "$existing" ]]; then
+            issue_number="$(jq -r '.number' <<< "$existing")"
+            issue_state="$(jq -r '.state' <<< "$existing")"
+            if [[ ! "$issue_number" =~ ^[0-9]+$ ]]; then
+              printf 'Invalid issue number: %s\n' "$issue_number" >&2
+              exit 1
+            fi
+          fi
+
+          needs_attention="$(jq -r '.needs_attention' <<< "$plan")"
+
+          if [[ "$needs_attention" == "true" ]]; then
+            if [[ -z "$issue_number" ]]; then
+              jq --arg title "$title" '{ title: $title, body: .open_body }' <<< "$plan" \
+              | gh api --method POST "repos/${GITHUB_REPOSITORY}/issues" --input - >/dev/null
+            elif [[ "$issue_state" == "closed" ]]; then
+              jq --arg title "$title" \
+                '{ title: $title, body: .open_body, state: "open", state_reason: "reopened" }' \
+                <<< "$plan" \
+              | gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/${issue_number}" --input - >/dev/null
+            else
+              jq --arg title "$title" '{ title: $title, body: .open_body }' <<< "$plan" \
+              | gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/${issue_number}" --input - >/dev/null
+            fi
+          elif [[ -n "$issue_number" && "$issue_state" == "open" ]]; then
+            jq '{ body: .closed_body, state: "closed", state_reason: "completed" }' <<< "$plan" \
+            | gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/${issue_number}" --input - >/dev/null
+          fi

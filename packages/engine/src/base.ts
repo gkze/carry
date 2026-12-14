@@ -27,15 +27,16 @@ export const prepareBase = (
   worktree: Worktree,
   input: BaseInput,
 ) =>
-  Effect.gen(function* () {
-    const { patch, settled } = input;
-    let base = context.capture.upstream;
-    for (const id of input.dependencies) {
-      const dependency = settled.get(id);
-      if (dependency?._tag !== "Subsumed") {
+  Effect.reduce(
+    input.dependencies,
+    () => context.capture.upstream,
+    (base, id) =>
+      Effect.gen(function* () {
+        const dependency = input.settled.get(id);
+        if (dependency?._tag === "Subsumed") return base;
         if (dependency === undefined || !isShipped(dependency))
           return yield* new PatchBlocked({
-            patch: patch.id,
+            patch: input.patch.id,
             reason: `dependency ${id} has no shipped commit`,
           });
         const replayed = yield* replay(
@@ -49,12 +50,10 @@ export const prepareBase = (
         );
         if (replayed._tag === "Conflicted")
           return yield* new StackConflict({
-            patch: patch.id,
+            patch: input.patch.id,
             paths: replayed.paths,
             while: "base",
           });
-        if (replayed._tag === "Committed") base = replayed.commit;
-      }
-    }
-    return base;
-  });
+        return replayed._tag === "Committed" ? replayed.commit : base;
+      }),
+  );

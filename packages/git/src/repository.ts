@@ -221,13 +221,15 @@ export const withRemote = <A, E, R>(
       () =>
         attemptAsync(`remove remote for ${location}`, async () => {
           const config = repository.config();
-          for (const key of ["url", "fetch"]) {
-            const entry = `remote.${name}.${key}`;
-            let present = false;
-            for (const found of config.entries(entry))
-              present ||= found.name === entry;
-            if (present) config.removeMultivar(entry, ".*");
-          }
+          ["url", "fetch"]
+            .map((key) => `remote.${name}.${key}`)
+            .filter((entry) =>
+              [...config.entries(entry)].some((found) => found.name === entry),
+            )
+            .map((entry) => {
+              config.removeMultivar(entry, ".*");
+              return entry;
+            });
           await fs.rm(
             nodePath.join(repository.path(), "refs", "remotes", name),
             { force: true, recursive: true },

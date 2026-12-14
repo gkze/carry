@@ -16,7 +16,7 @@ import { Effect, Exit, Option, Schema, Stream } from "effect";
 import { ConfigDigest, RunId } from "@carry/domain/identifiers";
 
 import { timedOutStatus } from "../src/check-policy";
-import { RepairToolkit, repairHandlers } from "../src/repair-tools";
+import { RepairToolkit, repairHandlers } from "../src/repair/tools";
 import { claimRun, withStateLock } from "../src/state";
 import { CheckEnvironment, outputLimit, runCommand } from "../src/verify";
 

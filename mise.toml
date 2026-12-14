@@ -27,14 +27,38 @@ run = "bun run format:check"
 description = "Run all tests"
 run = "bun run test"
 
+[tasks."test:unit"]
+description = "Run deterministic unit tests"
+run = "bun run test:unit"
+
+[tasks."test:integration"]
+description = "Run integration tests"
+run = "bun run test:integration"
+
+[tasks."test:e2e"]
+description = "Run end-to-end tests"
+run = "bun run test:e2e"
+
 [tasks.check]
-description = "Run typecheck, lint, format check, and tests"
+description = "Run typecheck, lint, format, hook validation, tests, and npm verify"
 run = "bun run check"
+
+[tasks."check:push"]
+description = "Run the fast read-only pre-push gate"
+run = "bun run check:push"
 
 [tasks."build:npm"]
 description = "Build the publishable @gkze/carry npm package"
 run = "bun run build:npm"
 
+[tasks."verify:npm"]
+description = "Build, dry-run pack, and smoke-test @gkze/carry"
+run = "bun run verify:npm"
+
 [tasks.hooks]
 description = "Install git hooks via hk"
-run = "hk install --mise"
+run = "bun run hooks:install"
+
+[tasks."hooks:validate"]
+description = "Validate hk.pkl with warnings denied"
+run = "bun run hooks:validate"

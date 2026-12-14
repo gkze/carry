@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { Result } from "effect";
+
+import { ConfigDigest } from "@carry/domain/identifiers";
+
+import {
+  evaluateClaim,
+  formatRunMarker,
+  parseRunMarker,
+} from "../src/journal-policy";
+
+const digestA = ConfigDigest.make("a".repeat(64));
+const digestB = ConfigDigest.make("b".repeat(64));
+
+await test("run markers round-trip new format and accept legacy digests", () => {
+  const formatted = formatRunMarker(digestA, "per-run");
+  const parsed = parseRunMarker(formatted);
+  assert.ok(Result.isSuccess(parsed));
+  assert.deepEqual(parsed.success, { config: digestA, journal: "per-run" });
+
+  const legacy = parseRunMarker(`${digestB}\n`);
+  assert.ok(Result.isSuccess(legacy));
+  assert.deepEqual(legacy.success, { config: digestB, journal: "legacy" });
+
+  assert.ok(Result.isFailure(parseRunMarker("   \n")));
+  assert.ok(Result.isFailure(parseRunMarker("not a digest")));
+  assert.ok(Result.isFailure(parseRunMarker("{broken")));
+  assert.ok(Result.isFailure(parseRunMarker('{"config":123}')));
+  assert.ok(
+    Result.isFailure(
+      parseRunMarker(
+        `{"config":"${digestA}","journal":"per-run","extra":true}`,
+      ),
+    ),
+  );
+});
+
+await test("claim policy guards pruned identities and config changes", () => {
+  assert.deepEqual(
+    evaluateClaim({
+      config: digestA,
+      existing: undefined,
+      pruned: false,
+      run: "r1",
+    }),
+    { _tag: "Claim", marker: { config: digestA, journal: "per-run" } },
+  );
+
+  assert.deepEqual(
+    evaluateClaim({
+      config: digestA,
+      existing: { config: digestA, journal: "legacy" },
+      pruned: false,
+      run: "r1",
+    }),
+    { _tag: "AlreadyClaimed" },
+  );
+
+  const mismatch = evaluateClaim({
+    config: digestB,
+    existing: { config: digestA, journal: "per-run" },
+    pruned: false,
+    run: "r1",
+  });
+  assert.equal(mismatch._tag, "Refuse");
+  assert.match(mismatch.reason, /another configuration/u);
+
+  const reusedSame = evaluateClaim({
+    config: digestA,
+    existing: undefined,
+    pruned: true,
+    run: "r1",
+  });
+  assert.equal(reusedSame._tag, "Refuse");
+  assert.match(reusedSame.reason, /already pruned/u);
+
+  const reusedLeftover = evaluateClaim({
+    config: digestA,
+    existing: { config: digestA, journal: "per-run" },
+    pruned: true,
+    run: "r1",
+  });
+  assert.equal(reusedLeftover._tag, "Refuse");
+  assert.match(reusedLeftover.reason, /already pruned/u);
+});

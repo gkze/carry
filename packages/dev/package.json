@@ -1,0 +1,25 @@
+{
+  "name": "@carry/dev",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Effect workflows for Carry's checks, packaging, smoke tests, and releases.",
+  "type": "module",
+  "exports": {
+    "./action-smoke": "./src/action-smoke.ts",
+    "./check": "./src/check.ts",
+    "./check-plan": "./src/check-plan.ts",
+    "./errors": "./src/errors.ts",
+    "./npm": "./src/npm.ts",
+    "./npm-policy": "./src/npm-policy.ts",
+    "./process": "./src/process.ts",
+    "./release": "./src/release.ts",
+    "./release-policy": "./src/release-policy.ts",
+    "./root": "./src/root.ts"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-bun": "catalog:"
+  }
+}

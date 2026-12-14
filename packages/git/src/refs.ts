@@ -107,22 +107,23 @@ export const listRefs = (repository: Repository, prefix: string) =>
   prefix.startsWith("refs/")
     ? attemptAsync(`list ${prefix}`, async () => {
         const gitDirectory = repository.path();
-        const values = new Map<string, string>();
         const packed = await fs
           .readFile(path.join(gitDirectory, "packed-refs"), "utf8")
           .catch((error: unknown) => {
             if (isMissing(error)) return "";
             throw error;
           });
-        for (const line of packed.split("\n")) {
+        const packedEntries = packed.split("\n").flatMap((line) => {
           const { name, sha } = packedLine.exec(line)?.groups ?? {};
-          if (name?.startsWith(prefix) === true && sha !== undefined)
-            values.set(name, sha);
-        }
+          return name?.startsWith(prefix) === true && sha !== undefined
+            ? ([[name, sha]] as const)
+            : [];
+        });
         const directory = prefix.slice(0, prefix.lastIndexOf("/") + 1);
-        for (const [name, sha] of await looseRefs(gitDirectory, directory))
-          if (name.startsWith(prefix)) values.set(name, sha);
-        return [...values];
+        const looseEntries = (await looseRefs(gitDirectory, directory)).filter(
+          ([name]) => name.startsWith(prefix),
+        );
+        return [...new Map([...packedEntries, ...looseEntries])];
       }).pipe(
         Effect.flatMap((entries) =>
           Effect.all(
@@ -151,32 +152,75 @@ export interface FetchRef {
   readonly remote: string;
 }
 
+export interface FetchRefTarget {
+  /** A Carry-owned local ref, replaced by the fetch. */
+  readonly into: string;
+  readonly ref: string;
+}
+
+export interface FetchRefs {
+  readonly credential?: Es.Credential;
+  readonly refs: readonly FetchRefTarget[];
+  /** A configured remote name, a URL, or a path. */
+  readonly remote: string;
+}
+
+const fetchOptions = (credential?: Es.Credential): Es.FetchOptions => ({
+  downloadTags: "None",
+  ...(credential === undefined ? {} : { credential }),
+});
+
+/**
+ * Fetch several refs from one remote in a single `remote.fetch` round-trip.
+ * Each destination ref is cleared first so absent remote refs resolve to
+ * `undefined` without failing the batch.
+ */
+export const fetchRefs = (repository: Repository, request: FetchRefs) =>
+  Effect.gen(function* () {
+    if (request.refs.length === 0) return new Map<string, Sha>();
+    // Single libgit2 Repository handle: ref deletions and reads stay serial.
+    yield* Effect.forEach(
+      request.refs,
+      ({ into }) => deleteRef(repository, into),
+      { concurrency: 1, discard: true },
+    );
+    yield* withRemote(repository, request.remote, (remote) =>
+      attemptAsync(
+        `fetch ${String(request.refs.length)} refs from ${request.remote}`,
+        (signal) =>
+          remote.fetch(
+            request.refs.map(({ into, ref }) => `+${ref}:${into}`),
+            { fetch: fetchOptions(request.credential) },
+            signal,
+          ),
+      ),
+    );
+    const resolved = yield* Effect.forEach(
+      request.refs,
+      ({ into, ref }) =>
+        target(repository, into).pipe(
+          Effect.map((value) =>
+            value === undefined ? [] : ([[ref, value]] as const),
+          ),
+        ),
+      { concurrency: 1 },
+    );
+    return new Map(resolved.flat());
+  });
+
 /**
  * Fetch one remote ref into `into` and resolve it. `undefined` means the remote
  * has no such ref: libgit2 fetches nothing for a missing ref, so the local ref
  * is cleared first and its absence afterwards is the answer.
  */
 export const fetchRef = (repository: Repository, request: FetchRef) =>
-  Effect.gen(function* () {
-    yield* deleteRef(repository, request.into);
-    yield* withRemote(repository, request.remote, (remote) =>
-      attemptAsync(`fetch ${request.ref} from ${request.remote}`, (signal) =>
-        remote.fetch(
-          [`+${request.ref}:${request.into}`],
-          {
-            fetch: {
-              downloadTags: "None",
-              ...(request.credential === undefined
-                ? {}
-                : { credential: request.credential }),
-            },
-          },
-          signal,
-        ),
-      ),
-    );
-    return yield* target(repository, request.into);
-  });
+  fetchRefs(repository, {
+    ...(request.credential === undefined
+      ? {}
+      : { credential: request.credential }),
+    refs: [{ into: request.into, ref: request.ref }],
+    remote: request.remote,
+  }).pipe(Effect.map((resolved) => resolved.get(request.ref)));
 
 export interface FetchPattern {
   readonly credential?: Es.Credential;
@@ -194,22 +238,19 @@ export interface FetchPattern {
  */
 export const fetchPattern = (repository: Repository, request: FetchPattern) =>
   Effect.gen(function* () {
-    for (const name of (yield* listRefs(repository, request.into)).keys())
-      yield* deleteRef(repository, name);
+    const existing = yield* listRefs(repository, request.into);
+    yield* Effect.forEach(
+      [...existing.keys()],
+      (name) => deleteRef(repository, name),
+      { concurrency: 1, discard: true },
+    );
     yield* withRemote(repository, request.remote, (remote) =>
       attemptAsync(
         `fetch ${request.prefix}* from ${request.remote}`,
         (signal) =>
           remote.fetch(
             [`+${request.prefix}*:${request.into}*`],
-            {
-              fetch: {
-                downloadTags: "None",
-                ...(request.credential === undefined
-                  ? {}
-                  : { credential: request.credential }),
-              },
-            },
+            { fetch: fetchOptions(request.credential) },
             signal,
           ),
       ),

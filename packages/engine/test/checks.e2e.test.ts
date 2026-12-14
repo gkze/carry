@@ -175,3 +175,21 @@ await repositoryTest(
     assert.match(String(reused.cause), /StateConflict/u);
   },
 );
+
+await repositoryTest(
+  "sandbox mode never reuses host checks or falls back to host execution",
+  async (repositories) => {
+    const { checkLog, checkConfig, refreshed } = await checked(repositories);
+    /* The absolute script is outside the sandbox even with bwrap installed. */
+    const result = await refreshed(
+      {
+        ...checkConfig,
+        checks: { ...checkConfig.checks, sandbox: "bubblewrap" },
+      },
+      "isolated",
+    );
+    assert.ok(Exit.isFailure(result));
+    assert.match(String(result.cause), /RunInterrupted/u);
+    assert.equal(await fs.readFile(checkLog, "utf8"), "ran\n");
+  },
+);

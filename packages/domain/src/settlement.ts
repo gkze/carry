@@ -127,11 +127,16 @@ export const checkCoverage = (
       .map(({ patch }) => patch),
   );
   const shipped = manifest.settlements.filter(isShipped);
-  for (const { patch } of shipped) {
-    const missing = closure.get(patch)?.find((id) => dropped.has(id));
-    if (missing !== undefined)
-      return Result.fail(`${patch} ships without its dropped ${missing}`);
-  }
+  const broken = shipped
+    .map(({ patch }) => ({
+      missing: closure.get(patch)?.find((id) => dropped.has(id)),
+      patch,
+    }))
+    .find(({ missing }) => missing !== undefined);
+  if (broken?.missing !== undefined)
+    return Result.fail(
+      `${broken.patch} ships without its dropped ${broken.missing}`,
+    );
   const listed = manifest.stack.map(({ patch }) => patch).join("\n");
   if (listed !== shipped.map(({ patch }) => patch).join("\n"))
     return Result.fail("stack does not list exactly the shipped patches");

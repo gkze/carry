@@ -35,7 +35,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist && bun build src/cli.ts src/authoring.ts src/config.ts src/errors.ts src/files.ts src/github.ts src/models.ts src/program.ts --outdir dist --target bun --splitting --external effect --external '@effect/*' --external es-git --external diff --external '@earendil-works/*' && bun src/build-schemas.ts"
+    "build": "bun run --no-install --no-env-file carry-dev npm build"
   },
   "dependencies": {
     "@effect/ai-anthropic": "catalog:",

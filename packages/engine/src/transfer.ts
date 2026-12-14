@@ -14,7 +14,7 @@ import { fetchPattern, push } from "@carry/git/refs";
 import { initBare, open } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
 
-import { manifestCommits } from "./derive";
+import { manifestCommits } from "./derive/derive";
 import { runDirectory } from "./report";
 
 /** Where commits are named inside a transfer repository. */

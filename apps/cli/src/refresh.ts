@@ -2,15 +2,15 @@
  * The `refresh` command: carry every patch onto upstream and print the
  * resulting manifest, or the settlements made before a failure.
  */
-import path from "node:path";
 
-import { Console, Effect, Option } from "effect";
+import { Console, Effect, Layer, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
 import { RunId } from "@carry/domain/identifiers";
 import { loadConfig, stateDirectory } from "@carry/engine/files";
 import { refresh } from "@carry/engine/program";
 import { readProgress } from "@carry/engine/report";
+import { githubDiscussions } from "@carry/github/discussions";
 import { repairAgent } from "@carry/models/agent";
 
 import {
@@ -42,7 +42,12 @@ export const refreshCommand = Command.make(
         config: loaded.config,
         ...(loaded.config.repair === undefined
           ? {}
-          : { agent: repairAgent(loaded.config.repair) }),
+          : {
+              agent: Layer.merge(
+                repairAgent(loaded.config.repair),
+                githubDiscussions(),
+              ),
+            }),
         credentials: yield* credentials,
         repository: options.repository,
         run: options.run,
@@ -51,14 +56,18 @@ export const refreshCommand = Command.make(
         Effect.tapError(() =>
           Effect.gen(function* () {
             const directory = yield* stateDirectory(
-              path.resolve(options.repository),
+              options.repository,
               Option.getOrUndefined(options.state),
             );
             const progress = yield* readProgress(directory, options.run);
             if (Option.isNone(progress)) return;
             yield* Console.error("settled before the failure:");
-            for (const settlement of progress.value.settlements)
-              yield* Console.error(`  ${describeSettlement(settlement)}`);
+            yield* Effect.forEach(
+              progress.value.settlements,
+              (settlement) =>
+                Console.error(`  ${describeSettlement(settlement)}`),
+              { discard: true },
+            );
           }).pipe(Effect.ignore),
         ),
       );

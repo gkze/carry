@@ -10,7 +10,7 @@
 import { Context, Effect } from "effect";
 
 import type { Sha } from "@carry/domain/identifiers";
-import { fetchPattern, fetchRef, push } from "@carry/git/refs";
+import { fetchPattern, fetchRefs, push } from "@carry/git/refs";
 import { open } from "@carry/git/repository";
 import type { Credential, GitError, Repository } from "@carry/git/repository";
 
@@ -59,18 +59,13 @@ export const direct = (options: DirectOptions) => {
   const credential =
     options.credential === undefined ? {} : { credential: options.credential };
   const readFrom = (repository: Repository, refs: readonly string[]) =>
-    Effect.gen(function* () {
-      const values = new Map<string, Sha>();
-      for (const [index, ref] of refs.entries()) {
-        const value = yield* fetchRef(repository, {
-          ...credential,
-          into: `${options.scratch}/read/${String(index)}`,
-          ref,
-          remote: options.remote,
-        });
-        if (value !== undefined) values.set(ref, value);
-      }
-      return values;
+    fetchRefs(repository, {
+      ...credential,
+      refs: refs.map((ref, index) => ({
+        into: `${options.scratch}/read/${String(index)}`,
+        ref,
+      })),
+      remote: options.remote,
     });
   const read = (refs: readonly string[]) =>
     open(options.repository).pipe(

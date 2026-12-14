@@ -8,6 +8,7 @@
     "#operations": "./graphql/operations.graphql.ts"
   },
   "exports": {
+    "./discussions": "./src/discussions.ts",
     "./remote": "./src/remote.ts",
     "./select": "./src/select.ts",
     "./transaction": "./src/transaction.ts"

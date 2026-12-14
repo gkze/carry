@@ -15,7 +15,7 @@ import { Sha } from "@carry/domain/identifiers";
 import { ForgeError, PromotionRejected } from "@carry/engine/errors";
 import { RefTransaction } from "@carry/engine/transaction";
 import type { RefChange } from "@carry/engine/transaction";
-import { fetchPattern, fetchRef, push } from "@carry/git/refs";
+import { fetchPattern, fetchRefs, push } from "@carry/git/refs";
 import { open, tokenCredential } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
 
@@ -141,18 +141,13 @@ export const github = (options: GitHubOptions) => {
   const remote = `${serverUrl}/${owner}/${name}.git`;
   const credential = tokenCredential(options.token);
   const readFrom = (repository: Repository, refs: readonly string[]) =>
-    Effect.gen(function* () {
-      const values = new Map<string, Sha>();
-      for (const [index, ref] of refs.entries()) {
-        const value = yield* fetchRef(repository, {
-          credential,
-          into: `${options.staging}/read/${String(index)}`,
-          ref,
-          remote,
-        });
-        if (value !== undefined) values.set(ref, value);
-      }
-      return values;
+    fetchRefs(repository, {
+      credential,
+      refs: refs.map((ref, index) => ({
+        into: `${options.staging}/read/${String(index)}`,
+        ref,
+      })),
+      remote,
     });
   const apply = (changes: readonly RefChange[]) =>
     Effect.gen(function* () {

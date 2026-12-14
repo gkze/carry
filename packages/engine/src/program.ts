@@ -14,14 +14,14 @@ import { anonymous } from "./credentials";
 import type { Credentials } from "./credentials";
 import { asGitFailure } from "./errors";
 import { stateDirectory } from "./files";
-import { promote } from "./promote";
-import type { PromoteInput } from "./promote";
-import { runRefresh } from "./refresh-run";
-import type { RefreshOptions } from "./refresh-run";
+import { promote } from "./promote/promote";
+import type { PromoteInput } from "./promote/promote";
+import { runRefresh } from "./refresh/run";
+import type { RefreshOptions } from "./refresh/run";
 import { claimRun, pruneRuns, withStateLock } from "./state";
 import type { RefTransaction } from "./transaction";
 
-export type { RefreshOptions } from "./refresh-run";
+export type { RefreshOptions } from "./refresh/run";
 
 /**
  * Refresh the stack as the durable run `options.run` and write its manifest.
@@ -38,7 +38,9 @@ export const refresh = <E = never>(options: RefreshOptions<E>) =>
     return yield* withStateLock(
       state,
       claimRun(state, options.run, configDigest(options.config)).pipe(
-        Effect.andThen(runRefresh(options, repository, state)),
+        Effect.flatMap((journal) =>
+          runRefresh(options, repository, { journal, state }),
+        ),
         Effect.ensuring(
           asGitFailure(
             pruneRuns(repository, state, options.config.retention.runs),

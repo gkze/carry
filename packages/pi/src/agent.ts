@@ -225,6 +225,13 @@ export const piAgent = (runtime: PiRuntime) =>
             text: text(answer),
             toolCalls: toolCalls(answer),
             truncated: answer.stopReason === "length",
+            usage: {
+              input:
+                answer.usage.input +
+                answer.usage.cacheRead +
+                answer.usage.cacheWrite,
+              output: answer.usage.output,
+            },
           } satisfies TurnResponse;
         }),
     }),

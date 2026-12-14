@@ -1,18 +1,18 @@
 // Keep hook startup independent of the remote Pkl package registry.
 // hk validate --deny-warnings checks the local configuration.
-local bun = "bun run --no-install --no-env-file"
+local dev = "bun run --no-install --no-env-file carry-dev"
 local checks = new Mapping<String, Dynamic> {
   ["oxfmt"] {
     glob = List("*.ts", "*.tsx", "*.js", "*.mjs", "*.json", "*.md", "*.yml", "*.yaml")
-    check = "\(bun) --bun oxfmt --disable-nested-config --check -- {{files}}"
+    check = "\(dev) format --check -- {{files}}"
   }
   ["oxlint"] {
     glob = List("*.ts", "*.tsx", "*.js", "*.mjs")
-    check = "\(bun) lint -- -- {{files}}"
+    check = "\(dev) lint -- {{files}}"
   }
   ["typecheck"] {
     glob = List("*.ts", "*.tsx", "tsconfig.json", "packages/tsconfig/base.json", "package.json")
-    check = "\(bun) typecheck:hook"
+    check = "\(dev) typecheck --hook"
   }
 }
 
@@ -28,7 +28,7 @@ hooks = new Mapping<String, Dynamic> {
   ["pre-push"] = (readOnly) {
     steps = new Mapping<String, Dynamic> {
       ["check"] {
-        check = "\(bun) check:push"
+        check = "\(dev) check --push"
       }
     }
   }
@@ -37,11 +37,11 @@ hooks = new Mapping<String, Dynamic> {
     fix = true
     steps = (checks) {
       ["oxfmt"] {
-        fix = "\(bun) --bun oxfmt --disable-nested-config {{files}}"
+        fix = "\(dev) format -- {{files}}"
         stage = glob
       }
       ["oxlint"] {
-        fix = "\(bun) lint --fix {{files}}"
+        fix = "\(dev) lint --fix -- {{files}}"
         stage = glob
       }
     }

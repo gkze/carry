@@ -12,7 +12,7 @@ import type { PatchId } from "@carry/domain/identifiers";
 import { Settlement } from "@carry/domain/settlement";
 
 import { progressPath, repairLogPath, writeFileAtomic } from "./files";
-import { Turn } from "./repair-state";
+import { Turn } from "./repair/state";
 
 export { runDirectory } from "./files";
 

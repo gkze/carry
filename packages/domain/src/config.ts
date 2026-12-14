@@ -105,6 +105,21 @@ const defaultMaxTurns = 30;
  * `<provider>/<model>`; its credentials come from the host's environment.
  */
 export const RepairPolicy = Schema.Struct({
+  /** Optional estimated prices and stop threshold for a single repair. */
+  cost: Schema.optionalKey(
+    Schema.Struct({
+      inputUsdPerMillion: Schema.Number.check(
+        Schema.isFinite(),
+        Schema.isGreaterThan(0),
+      ),
+      maxUsd: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0)),
+      outputUsdPerMillion: Schema.Number.check(
+        Schema.isFinite(),
+        Schema.isGreaterThan(0),
+      ),
+    }),
+  ),
+  githubDiscussions: Schema.optionalKey(Schema.Boolean),
   /**
    * The agent runtime that runs each model turn: `effect` (Effect AI) or `pi`
    * (the Pi agent runtime). Both run the same tools under the same limits.
@@ -112,11 +127,14 @@ export const RepairPolicy = Schema.Struct({
   harness: Schema.Literals(["effect", "pi"]).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("effect" as const)),
   ),
+  maxHistoryChars: Schema.optionalKey(PositiveInt),
+  maxTokens: Schema.optionalKey(PositiveInt),
   /** The most model turns one repair may take before it is abandoned. */
   maxTurns: PositiveInt.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(defaultMaxTurns)),
   ),
   model: ModelSpec,
+  priorRuns: Schema.optionalKey(Schema.Boolean),
 });
 export type RepairPolicy = typeof RepairPolicy.Type;
 
@@ -145,6 +163,8 @@ export const CheckPolicy = Schema.Struct({
   environment: Schema.Array(Schema.NonEmptyString).pipe(
     Schema.withDecodingDefaultKey(none<string>()),
   ),
+  /** Require Linux Bubblewrap isolation for checks and regeneration. */
+  sandbox: Schema.optionalKey(Schema.Literal("bubblewrap")),
   /** The most minutes one command may run before it is killed and fails. */
   timeoutMinutes: PositiveInt.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(defaultTimeoutMinutes)),
@@ -181,6 +201,8 @@ const allDefaults = <Struct extends Schema.Top>(schema: Struct) =>
 
 export const CarryConfig = Schema.Struct({
   checks: allDefaults(CheckPolicy),
+  /** Maximum independent patches settling at once. Defaults to serial. */
+  concurrency: Schema.optionalKey(PositiveInt),
   fork: Schema.Struct({
     /** The branch Carry publishes: upstream plus the shipped patches. */
     branch: BranchName,

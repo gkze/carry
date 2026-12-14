@@ -4,17 +4,19 @@
  * first ran under; and only the newest runs keep their refs, worktrees, and
  * files.
  */
-import path from "node:path";
+import { Effect, FileSystem, Option, Result, Schema } from "effect";
 
-import { Effect, FileSystem, Option, Schema } from "effect";
-
-import { ConfigDigest, RunId } from "@carry/domain/identifiers";
+import { RunId } from "@carry/domain/identifiers";
+import type { ConfigDigest } from "@carry/domain/identifiers";
 import { deleteRef, listRefs } from "@carry/git/refs";
 import { open } from "@carry/git/repository";
 import { removeWorktree, worktreeNames } from "@carry/git/worktree";
 
 import { StateConflict } from "./errors";
 import {
+  journalDirectory,
+  journalPath,
+  prunedPath,
   runDirectory,
   runMarkerPath,
   runsDirectory,
@@ -22,10 +24,17 @@ import {
   worktreesRoot,
   writeFileAtomic,
 } from "./files";
+import {
+  evaluateClaim,
+  formatRunMarker,
+  parseRunMarker,
+} from "./journal-policy";
 import { worktreeName } from "./names";
 import { runRefPrefix } from "./run";
 
 export { withStateLock } from "./state-lock";
+
+const fsConcurrency = 16;
 
 const isNotFound = (error: { readonly reason: { readonly _tag: string } }) =>
   error.reason._tag === "NotFound";
@@ -51,10 +60,13 @@ const checkDirectory = (directory: string) =>
   );
 
 const checkRoots = (state: string) =>
-  Effect.all([
-    checkDirectory(runsDirectory(state)),
-    checkDirectory(worktreesRoot(state)),
-  ]);
+  Effect.all(
+    [
+      checkDirectory(runsDirectory(state)),
+      checkDirectory(worktreesRoot(state)),
+    ],
+    { concurrency: 2 },
+  );
 
 /** Only absence permits a new claim. Only a valid claim permits pruning. */
 const inspectRun = (state: string, name: RunId) =>
@@ -65,9 +77,13 @@ const inspectRun = (state: string, name: RunId) =>
     const marker = runMarkerPath(state, name);
     const info = yield* fs.lstat(marker);
     if (info.type !== "File") return "invalid" as const;
-    const digest = (yield* fs.readFileString(marker)).trim();
-    if (!Schema.is(ConfigDigest)(digest)) return "invalid" as const;
-    return { digest, name, time: Option.getOrUndefined(info.mtime)?.getTime() };
+    const parsed = parseRunMarker(yield* fs.readFileString(marker));
+    if (Result.isFailure(parsed)) return "invalid" as const;
+    return {
+      marker: parsed.success,
+      name,
+      time: Option.getOrUndefined(info.mtime)?.getTime(),
+    };
   }).pipe(
     Effect.catchIf(isNotFound, () => Effect.void),
     Effect.mapError(stateFailure(`cannot inspect run ${name}`)),
@@ -82,22 +98,36 @@ export const claimRun = (state: string, run: RunId, config: ConfigDigest) =>
   Effect.gen(function* () {
     yield* checkRoots(state);
     yield* checkDirectory(worktreesDirectory(state, run));
+    const fsService = yield* FileSystem.FileSystem;
     const file = runMarkerPath(state, run);
     const recorded = yield* inspectRun(state, run);
     if (recorded === "invalid")
       return yield* new StateConflict({
         reason: `invalid run directory or marker for ${run}`,
       });
-    if (recorded !== undefined && recorded.digest !== config)
-      return yield* new StateConflict({
-        reason:
-          `run ${run} already ran under another configuration; ` +
-          "choose a new run identity",
-      });
-    if (recorded === undefined)
-      yield* writeFileAtomic(file, `${config}\n`).pipe(
-        Effect.mapError(stateFailure(`cannot record run marker ${file}`)),
-      );
+    const existing = recorded?.marker;
+    const decision = evaluateClaim({
+      config,
+      existing,
+      pruned: yield* fsService
+        .exists(prunedPath(state, run))
+        .pipe(
+          Effect.mapError(stateFailure("cannot inspect pruned identities")),
+        ),
+      run,
+    });
+    if (decision._tag === "Refuse")
+      return yield* new StateConflict({ reason: decision.reason });
+    if (existing?.journal === "legacy") return journalPath(state);
+    yield* fsService
+      .makeDirectory(journalDirectory(state, run), { recursive: true })
+      .pipe(Effect.mapError(stateFailure("cannot prepare journal")));
+    if (decision._tag === "Claim")
+      yield* writeFileAtomic(
+        file,
+        formatRunMarker(config, decision.marker.journal),
+      ).pipe(Effect.mapError(stateFailure(`cannot record run marker ${file}`)));
+    return journalPath(state, run);
   });
 
 /** The runs in a state directory, newest first by when they were claimed. */
@@ -111,6 +141,7 @@ const runsByAge = (state: string) =>
     const runs = names.filter(Schema.is(RunId));
     const dated = yield* Effect.all(
       runs.map((name) => inspectRun(state, name)),
+      { concurrency: fsConcurrency },
     );
     return dated
       .flatMap((entry) =>
@@ -124,8 +155,8 @@ const runsByAge = (state: string) =>
 
 /**
  * Remove every run but the newest `keep`: their refs, worktrees, and files.
- * Returns the runs removed. The journal keeps their records, which take no
- * space worth reclaiming and let an old run identity still be refused.
+ * Mark each retired identity before cleanup and remove the marker last so even
+ * an interrupted prune can be resumed and cannot reuse a partial run.
  */
 export const pruneRuns = (repository: string, state: string, keep: number) =>
   Effect.gen(function* () {
@@ -135,40 +166,63 @@ export const pruneRuns = (repository: string, state: string, keep: number) =>
     if (expired.length === 0) return expired;
     const opened = yield* open(repository);
     const worktrees = new Set(yield* worktreeNames(opened));
-    const removed: RunId[] = [];
-    for (const run of expired) {
-      const done = yield* Effect.gen(function* () {
-        const directory = worktreesDirectory(state, run);
-        yield* checkDirectory(directory);
-        const purposes = yield* fsService.readDirectory(directory).pipe(
-          Effect.catchIf(isNotFound, () => Effect.succeed<string[]>([])),
-          Effect.mapError(stateFailure(`cannot list worktrees for ${run}`)),
-        );
-        const refs = yield* listRefs(opened, runRefPrefix(run));
-        for (const ref of refs.keys()) yield* deleteRef(opened, ref);
-        for (const purpose of purposes) {
-          const name = worktreeName(run, purpose);
-          if (worktrees.has(name)) yield* removeWorktree(opened, name);
-        }
-        const remove = (file: string) =>
-          fsService.remove(file, { force: true, recursive: true });
-        yield* remove(directory);
-        // Keep the marker discoverable until all other contents are gone.
-        const reports = runDirectory(state, run);
-        const marker = runMarkerPath(state, run);
-        for (const entry of yield* fsService.readDirectory(reports)) {
-          const file = path.join(reports, entry);
-          if (file !== marker) yield* remove(file);
-        }
-        yield* remove(reports);
-        return true;
-      }).pipe(
-        Effect.tapError((error) =>
-          Effect.logWarning(`could not prune run ${run}: ${error.message}`),
+    const remove = (file: string) =>
+      fsService.remove(file, { force: true, recursive: true });
+    // Runs share one Repository handle, so ref and worktree cleanup is serial.
+    const removed = yield* Effect.forEach(
+      expired,
+      (run) =>
+        Effect.gen(function* () {
+          const directory = worktreesDirectory(state, run);
+          yield* checkDirectory(directory);
+          yield* writeFileAtomic(prunedPath(state, run), "").pipe(
+            Effect.mapError(stateFailure(`cannot retire run ${run}`)),
+          );
+          const purposes = yield* fsService.readDirectory(directory).pipe(
+            Effect.catchIf(isNotFound, () => Effect.succeed<string[]>([])),
+            Effect.mapError(stateFailure(`cannot list worktrees for ${run}`)),
+          );
+          const refs = yield* listRefs(opened, runRefPrefix(run));
+          yield* Effect.forEach(
+            [...refs.keys()],
+            (ref) => deleteRef(opened, ref),
+            { concurrency: 1, discard: true },
+          );
+          yield* Effect.forEach(
+            purposes
+              .map((purpose) => worktreeName(run, purpose))
+              .filter((name) => worktrees.has(name)),
+            (name) => removeWorktree(opened, name),
+            { concurrency: 1, discard: true },
+          );
+          yield* Effect.all(
+            [remove(directory), remove(journalDirectory(state, run))],
+            { concurrency: 2 },
+          ).pipe(Effect.mapError(stateFailure(`cannot remove run ${run}`)));
+          // Keep the marker discoverable until all other contents are gone.
+          const reports = runDirectory(state, run);
+          const marker = runMarkerPath(state, run);
+          const entries = yield* fsService
+            .readDirectory(reports)
+            .pipe(Effect.mapError(stateFailure(`cannot list run ${run}`)));
+          yield* Effect.forEach(
+            entries
+              .map((entry) => `${reports}/${entry}`)
+              .filter((file) => file !== marker),
+            remove,
+            { concurrency: fsConcurrency, discard: true },
+          ).pipe(Effect.mapError(stateFailure(`cannot remove run ${run}`)));
+          yield* remove(reports).pipe(
+            Effect.mapError(stateFailure(`cannot remove run ${run}`)),
+          );
+          return [run] as const;
+        }).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning(`could not prune run ${run}: ${error.message}`),
+          ),
+          Effect.orElseSucceed(() => [] as readonly RunId[]),
         ),
-        Effect.orElseSucceed(() => false),
-      );
-      if (done) removed.push(run);
-    }
-    return removed;
+      { concurrency: 1 },
+    );
+    return removed.flat();
   });

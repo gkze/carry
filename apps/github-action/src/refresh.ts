@@ -3,14 +3,14 @@
  * manifest through annotations, the step summary, and step outputs. On
  * failure the summary lists the settlements made before it.
  */
-import path from "node:path";
 
-import { Console, Effect, Option } from "effect";
+import { Console, Effect, Layer, Option } from "effect";
 
 import { describeError, isCarryError } from "@carry/engine/errors";
 import { stateDirectory } from "@carry/engine/files";
 import { refresh } from "@carry/engine/program";
 import { readProgress } from "@carry/engine/report";
+import { githubDiscussions } from "@carry/github/discussions";
 import { repairAgent } from "@carry/models/agent";
 
 import type { CommandInputs, StepContext } from "./context";
@@ -35,7 +35,12 @@ export const executeRefresh = ({
       config: loaded.config,
       ...(loaded.config.repair === undefined
         ? {}
-        : { agent: repairAgent(loaded.config.repair) }),
+        : {
+            agent: Layer.merge(
+              repairAgent(loaded.config.repair),
+              githubDiscussions(),
+            ),
+          }),
       credentials,
       repository: inputs.CARRY_REPOSITORY,
       run,
@@ -44,7 +49,7 @@ export const executeRefresh = ({
       Effect.tapError((error) =>
         Effect.gen(function* () {
           const directory = yield* stateDirectory(
-            path.resolve(inputs.CARRY_REPOSITORY),
+            inputs.CARRY_REPOSITORY,
             inputs.CARRY_STATE,
           );
           const progress = yield* readProgress(directory, run);
@@ -62,7 +67,9 @@ export const executeRefresh = ({
         }).pipe(Effect.ignore),
       ),
     );
-    for (const line of annotations(result.manifest)) yield* Console.log(line);
+    yield* Effect.forEach(annotations(result.manifest), Console.log, {
+      discard: true,
+    });
     yield* append(inputs.GITHUB_STEP_SUMMARY, summary(result.manifest));
     yield* append(
       inputs.GITHUB_OUTPUT,

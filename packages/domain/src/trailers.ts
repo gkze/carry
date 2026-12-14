@@ -25,15 +25,18 @@ const paragraphs = (message: string) =>
     .replace(/\s+$/u, "")
     .split(/\n[ \t]*\n/u);
 
+const parseLine = (line: string): Trailer | undefined => {
+  const match = trailerLine.exec(line);
+  if (match?.groups === undefined) return;
+  const { key = "", value = "" } = match.groups;
+  return { key, value };
+};
+
 const parseBlock = (paragraph: string): readonly Trailer[] | undefined => {
-  const parsed: Trailer[] = [];
-  for (const line of paragraph.split("\n")) {
-    const match = trailerLine.exec(line);
-    if (match?.groups === undefined) return undefined;
-    const { key = "", value = "" } = match.groups;
-    parsed.push({ key, value });
-  }
-  return parsed;
+  const parsed = paragraph.split("\n").map((line) => parseLine(line));
+  return parsed.every((entry): entry is Trailer => entry !== undefined)
+    ? parsed
+    : undefined;
 };
 
 /** The final paragraph's trailers, if it is a trailer block. */

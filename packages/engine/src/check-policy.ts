@@ -1,6 +1,6 @@
 import { Duration, Effect } from "effect";
 
-import type { CheckPolicy } from "@carry/domain/config";
+import type { CheckPolicy, Command } from "@carry/domain/config";
 
 /*
  * The variables a command inherits from Carry. Everything else, including
@@ -49,3 +49,56 @@ export const withDeadline = (policy: CheckPolicy) =>
         output: `killed after ${String(policy.timeoutMinutes)} minutes`,
       } as const),
   });
+
+/** Mount system tools and the candidate. Never fall back to the host. */
+export const checkLaunch = (
+  policy: CheckPolicy,
+  {
+    directory,
+    command,
+  }: { readonly command: Command; readonly directory: string },
+  source: Readonly<Record<string, string | undefined>>,
+) => {
+  const [program, ...args] = command;
+  const env = commandEnvironment(policy, source);
+  if (policy.sandbox === undefined) return { args, env, program };
+  return {
+    args: [
+      "--unshare-all",
+      "--die-with-parent",
+      "--new-session",
+      "--cap-drop",
+      "ALL",
+      "--ro-bind",
+      "/usr",
+      "/usr",
+      ...["/bin", "/sbin", "/lib", "/lib64"].flatMap((path) => [
+        "--ro-bind-try",
+        path,
+        path,
+      ]),
+      "--dev",
+      "/dev",
+      "--proc",
+      "/proc",
+      "--tmpfs",
+      "/tmp",
+      "--bind",
+      directory,
+      "/work",
+      "--chdir",
+      "/work",
+      "--",
+      ...command,
+    ],
+    env: {
+      ...env,
+      HOME: "/tmp",
+      PATH: "/usr/local/bin:/usr/bin:/bin",
+      TEMP: "/tmp",
+      TMP: "/tmp",
+      TMPDIR: "/tmp",
+    },
+    program: "/usr/bin/bwrap",
+  };
+};

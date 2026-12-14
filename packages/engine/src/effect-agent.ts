@@ -13,8 +13,8 @@ import {
   AgentFailure,
   isTransientAgentError,
   RepairAgent,
-} from "./repair-agent";
-import type { Opening, TurnResponse } from "./repair-agent";
+} from "./repair/agent";
+import type { Opening, TurnResponse } from "./repair/agent";
 
 const PromptJson = Schema.toCodecJson(Prompt.Prompt);
 
@@ -114,6 +114,15 @@ export const effectAgent = Layer.effect(
           const all = yield* messagesOf(extended);
           return {
             messages: all.slice(request.history.length),
+            ...(response.usage.inputTokens.total === undefined ||
+            response.usage.outputTokens.total === undefined
+              ? {}
+              : {
+                  usage: {
+                    input: response.usage.inputTokens.total,
+                    output: response.usage.outputTokens.total,
+                  },
+                }),
             text: response.text,
             toolCalls: calls.map(({ name, params }) => ({ name, params })),
             truncated: response.finishReason === "length",

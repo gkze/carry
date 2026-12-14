@@ -17,14 +17,18 @@ export const planCommand = Command.make(
   (options) =>
     Effect.gen(function* () {
       const loaded = yield* loadConfig(configFile(options));
-      for (const patch of loaded.plan.order) {
-        const requires = loaded.plan.closure.get(patch.id) ?? [];
-        yield* Console.log(
-          requires.length === 0
-            ? patch.id
-            : `${patch.id} (on ${requires.join(", ")})`,
-        );
-      }
+      yield* Effect.forEach(
+        loaded.plan.order,
+        (patch) => {
+          const requires = loaded.plan.closure.get(patch.id) ?? [];
+          return Console.log(
+            requires.length === 0
+              ? patch.id
+              : `${patch.id} (on ${requires.join(", ")})`,
+          );
+        },
+        { discard: true },
+      );
     }),
 ).pipe(Command.withDescription("Print the patches in application order."));
 

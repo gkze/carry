@@ -49,6 +49,7 @@ export default defineConfig({
   },
   jsPlugins: [
     { name: "carry", specifier: "@carry/oxlint-plugin" },
+    { name: "landmines", specifier: "@interfere/landmines" },
     /*
      * ESLint Stylistic owns the two layout checks that Oxlint lacks natively
      * and Oxfmt cannot fix: it never wraps strings or comments. Only those
@@ -119,6 +120,8 @@ export default defineConfig({
         "jsdoc/require-returns": "off",
         "jsdoc/require-returns-type": "off",
         "node/no-top-level-await": "off",
+        // Immutable functional `reduce` spreads small domain accumulators.
+        "oxc/no-accumulating-spread": "off",
         "oxc/no-async-await": "off",
         "oxc/no-optional-chaining": "off",
         "oxc/no-rest-spread-properties": "off",
@@ -147,6 +150,13 @@ export default defineConfig({
          * one owner.
          */
         "unicorn/max-nested-calls": ["error", { max: 5 }],
+        /*
+         * False-positives on Effect's data-first `Effect.forEach` and
+         * `Result.flatMap` calls.
+         */
+        "unicorn/no-array-method-this-argument": "off",
+        // Functional/declarative transforms prefer `reduce` over `for` loops.
+        "unicorn/no-array-reduce": "off",
         "unicorn/no-await-expression-member": "off",
         /*
          * Effect errors are classes produced by calling `TaggedError`; Carry
@@ -255,6 +265,22 @@ export default defineConfig({
       rules: { "node/no-sync": "off" },
     },
     {
+      /*
+       * Disposable per-test Git fixtures and the Action subprocess E2E suite
+       * spawn the real process under test per case for strict isolation.
+       */
+      files: [
+        "apps/github-action/test/action.e2e.test.ts",
+        "packages/testing/src/fixture.ts",
+      ],
+      rules: { "landmines/no-cold-start-in-test": "off" },
+    },
+    {
+      // Vendored from gkze/universe; keep its upstream file layout intact.
+      files: ["packages/oxlint-plugin/**"],
+      rules: { "landmines/no-prefix-cluster": "off" },
+    },
+    {
       // Process helpers forward the native executable boundary's arguments.
       files: ["packages/oxlint-plugin/test/support.ts"],
       rules: {
@@ -357,7 +383,33 @@ export default defineConfig({
     "import/no-named-export": "off",
     // Consumers qualify names when the namespace communicates ownership.
     "import/no-namespace": "off",
+    // Component-local parent imports are bounded by carry/no-root-traversal.
+    "import/no-relative-parent-imports": "off",
     "import/prefer-default-export": "off",
+    // `@interfere/landmines` recommended rules plus non-conflicting policy.
+    "landmines/no-clipboard-read-text": "error",
+    "landmines/no-cold-import-in-test": "error",
+    "landmines/no-cold-start-in-test": "error",
+    "landmines/no-conditional-expect": "error",
+    "landmines/no-elapsed-time-bound": "error",
+    "landmines/no-fixed-sleep": "error",
+    "landmines/no-flake-masking": "error",
+    "landmines/no-github-scripts": "error",
+    "landmines/no-imported-mutation": "error",
+    "landmines/no-inline-hex-encoding": "error",
+    "landmines/no-parameter-branch": "error",
+    "landmines/no-prefix-cluster": "error",
+    "landmines/no-project-max-workers": "error",
+    "landmines/no-scripts-directory": "error",
+    "landmines/no-self-container-query": "error",
+    "landmines/no-shared-signal": "error",
+    "landmines/no-silent-catch": "error",
+    "landmines/no-stale-render-assertion": "error",
+    "landmines/no-styling-class-assertion": "error",
+    "landmines/no-test-doubles": "error",
+    "landmines/no-unsignaled-poll": "error",
+    "landmines/package-exports": "error",
+    "landmines/strict-msw": "error",
     "typescript/no-floating-promises": [
       "error",
       { ignoreIIFE: false, ignoreVoid: false },

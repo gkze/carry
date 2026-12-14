@@ -61,6 +61,7 @@ run, so it never needs a merge and a failed run leaves it untouched.
 | `Adapted`  | Repair engine adapted the current revision and Carry re-checked it.                  |
 | `Held`     | Previously published revision ships instead; review-gated adaptations wait on a ref. |
 | `Dropped`  | A `droppable` patch (or one depending on it) is left out.                            |
+| `Subsumed` | Changes are already in the base; no commit is emitted and dependents keep building.  |
 
 Adaptations wait on `carry/review/<id>` instead of shipping when a patch is
 `sensitive`, touches files outside its original paths, or has no check covering
@@ -104,26 +105,46 @@ it.
 <details>
 <summary>All configuration fields and defaults</summary>
 
-| Field                   | Default  | Meaning                                                                            |
-| ----------------------- | -------- | ---------------------------------------------------------------------------------- |
-| `patches[].requires`    | `[]`     | Patches this one is built on.                                                      |
-| `patches[].droppable`   | `false`  | May be left out when it cannot ship.                                               |
-| `patches[].sensitive`   | `false`  | Adapted revisions are proposed on `carry/review/<id>`, never shipped.              |
-| `patches[].verify`      | `[]`     | Checks for the patch alone (argument vectors; no shell).                           |
-| `patches[].description` | none     | Patch intent supplied to repair agents.                                            |
-| `verify`                | `[]`     | Checks for the assembled stack.                                                    |
-| `checks.environment`    | `[]`     | Extra env vars passed to checks beyond `PATH`, `HOME`, locale, tmp.                |
-| `checks.timeoutMinutes` | `30`     | Max minutes per check or regeneration command.                                     |
-| `regenerate[]`          | `[]`     | `{paths, command}` rebuilt instead of merged (e.g. lockfiles).                     |
-| `strip[]`               | `[]`     | Paths/dirs removed from the published tip after checks (e.g. `.github/workflows`). |
-| `retention.runs`        | `10`     | Local runs (refs, worktrees, run dirs) kept.                                       |
-| `retention.backups`     | `30`     | Remote `refs/carry/backups/*` refs kept.                                           |
-| `upstream.authenticate` | `false`  | Send forge token when fetching upstream too.                                       |
-| `repair.harness`        | `effect` | Repair runtime: `effect` (Effect AI) or `pi` (optional dependency).                |
-| `repair.maxTurns`       | `30`     | Max model turns per repair.                                                        |
+| Field                      | Default  | Meaning                                                                            |
+| -------------------------- | -------- | ---------------------------------------------------------------------------------- |
+| `patches[].requires`       | `[]`     | Patches this one is built on.                                                      |
+| `patches[].droppable`      | `false`  | May be left out when it cannot ship.                                               |
+| `patches[].sensitive`      | `false`  | Adapted revisions are proposed on `carry/review/<id>`, never shipped.              |
+| `patches[].verify`         | `[]`     | Checks for the patch alone (argument vectors; no shell).                           |
+| `patches[].description`    | none     | Patch intent supplied to repair agents.                                            |
+| `verify`                   | `[]`     | Checks for the assembled stack.                                                    |
+| `checks.environment`       | `[]`     | Extra env vars passed to checks beyond `PATH`, `HOME`, locale, tmp.                |
+| `checks.timeoutMinutes`    | `30`     | Max minutes per check or regeneration command.                                     |
+| `regenerate[]`             | `[]`     | `{paths, command}` rebuilt instead of merged (e.g. lockfiles).                     |
+| `strip[]`                  | `[]`     | Paths/dirs removed from the published tip after checks (e.g. `.github/workflows`). |
+| `retention.runs`           | `10`     | Local runs (refs, worktrees, run dirs) kept.                                       |
+| `retention.backups`        | `30`     | Remote `refs/carry/backups/*` refs kept.                                           |
+| `upstream.authenticate`    | `false`  | Send forge token when fetching upstream too.                                       |
+| `repair.model`             | none     | `<provider>/<model>` (`anthropic`, `openai`; Pi also adds `opencode`, `radius`).   |
+| `repair.harness`           | `effect` | Repair runtime: `effect` (Effect AI) or `pi` (optional dependency).                |
+| `concurrency`              | `1`      | Maximum number of independent patches settling together.                           |
+| `checks.sandbox`           | off      | Set to `"bubblewrap"` for isolated Linux checks and regeneration.                  |
+| `repair.maxTokens`         | off      | Stop before the next turn at this many reported input and output tokens.           |
+| `repair.cost`              | off      | Set `maxUsd`, `inputUsdPerMillion` and `outputUsdPerMillion` together.             |
+| `repair.maxHistoryChars`   | off      | Restart a long transcript with the opening request and recent notes.               |
+| `repair.priorRuns`         | off      | Include outcomes from up to three recent local manifests.                          |
+| `repair.githubDiscussions` | off      | Read public issues and PRs linked from relevant upstream commits.                  |
+| `repair.maxTurns`          | `30`     | Max model turns per repair.                                                        |
 
-Unknown keys are rejected. Forge tokens and model API keys (`ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`) never enter check environments.
+Carry rejects unknown keys. Keep forge tokens and model keys out of
+`checks.environment`. Each provider reads its own key from `ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, `OPENCODE_API_KEY`, or `RADIUS_API_KEY`.
+
+Bubblewrap requires `/usr/bin/bwrap` and Linux user namespaces. Checks run in
+`/work` with a private network and temporary home, read-only system tools and a
+writable candidate tree. Put required tools under `/usr` or in the tree. Missing
+sandbox support interrupts the run. By default commands run directly as the host
+user.
+
+Budgets apply per patch. Carry checks usage after each response, so one call can
+exceed a threshold. A missing usage report stops further budgeted turns.
+Estimates use your rates, including cached tokens at the input rate, and exclude
+failed requests. Use provider controls for a hard spending limit.
 
 </details>
 
@@ -167,9 +188,14 @@ promote:
 ```
 
 Refresh emits step summaries, annotations, and outputs (`candidate`, `manifest`,
-`transfer`, `run`, `adapted`, `held`, `dropped`). Promotion outputs `promotion`
-(`Promoted` / `AlreadyPromoted`) and `guarantee` (`atomic` / `checked` /
-`unchanged`).
+`transfer`, `run`, `adapted`, `held`, `dropped`, `subsumed`). Promotion outputs
+`promotion` (`Promoted` / `AlreadyPromoted`) and `guarantee` (`atomic` /
+`checked` / `unchanged`).
+
+To keep one issue updated for held and dropped patches, copy
+[`attention.yml`](examples/github/attention.yml) into the fork's
+`.github/workflows/` directory. Call it as shown in the file header after a
+successful refresh. Only that job needs `issues: write`.
 
 ### 3. Command line
 
@@ -184,6 +210,10 @@ bunx @gkze/carry patch save theme     # stamp Patch-Id trailer (run from control
 bunx @gkze/carry patch check          # validate local patch branches
 bunx @gkze/carry patch accept theme -m .git/carry/runs/nightly-1/manifest.json
 ```
+
+Pruning removes each expired run’s database, refs, reports and worktrees. Use a
+fresh run ID after pruning. Carry keeps the original shared database for
+recovery of pre-upgrade runs.
 
 Every flag supports both long and short forms (`-C`/`--repository`,
 `-c`/`--config`, `-s`/`--state`, `-r`/`--run`, `-m`/`--manifest`,
@@ -213,13 +243,16 @@ import * as BunServices from "@effect/platform-bun/BunServices";
 import { RunId } from "@gkze/carry/config";
 import { loadConfig } from "@gkze/carry/files";
 import { selectTransaction } from "@gkze/carry/github";
-import { publish, refresh } from "@gkze/carry/program";
-import { Effect, Schema } from "effect";
+import { fromToken, publish, refresh } from "@gkze/carry/program";
+import { Config, Effect, Schema } from "effect";
 
 const program = Effect.gen(function* () {
+  const token = yield* Config.Redacted("CARRY_TOKEN");
+  const credentials = fromToken(token);
   const loaded = yield* loadConfig(".carry/config.json");
   const refreshed = yield* refresh({
     config: loaded.config,
+    credentials,
     repository: ".",
     run: Schema.decodeUnknownSync(RunId)("nightly-1"),
   });
@@ -227,12 +260,15 @@ const program = Effect.gen(function* () {
     endpoint: "https://api.github.com/graphql",
     remote: loaded.config.fork.remote,
     repository: ".",
+    requireAtomic: true,
     run: refreshed.manifest.run,
     serverUrl: "https://github.com",
+    token,
   });
   return yield* publish(
     { ...loaded, manifest: refreshed.manifest, repository: "." },
     transaction,
+    credentials,
   );
 }).pipe(Effect.provide(BunServices.layer));
 ```
@@ -250,7 +286,7 @@ packages/domain/         Effect schemas: config, plan, settlements, trailers
 packages/engine/         Durable refresh workflow, repair loop, promotion
 packages/git/            libgit2 (es-git) adapter
 packages/github/         GitHub remote parser and atomic updateRefs transaction
-packages/models/         Model/provider wiring (Anthropic, OpenAI)
+packages/models/         Model/provider wiring (Anthropic, OpenAI, OpenCode, Radius)
 packages/pi/             Optional Pi repair-turn adapter
 packages/testing/        Real Git repository test fixtures
 packages/oxlint-plugin/  Custom lint rules (vendored from gkze/universe)
@@ -258,6 +294,8 @@ packages/tsconfig/       Strict TypeScript profile
 ```
 
 ## Development
+
+The attention workflow integration test also requires Bash and `jq` on `PATH`.
 
 Toolchain versions (`bun`, `hk`, `pkl`) are pinned in [`mise.toml`](mise.toml)
 with checksums in [`mise.lock`](mise.lock); Git hooks live in

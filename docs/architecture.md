@@ -18,7 +18,7 @@ moves it.** Everything else serves that invariant:
 - [`packages/engine`](../packages/engine) runs the refresh as a durable Effect
   workflow, including the repair loop and its tools, and owns promotion. Agent
   runtimes plug into the loop through the
-  [`RepairAgent`](../packages/engine/src/repair-agent.ts) port.
+  [`RepairAgent`](../packages/engine/src/repair/agent.ts) port.
 - [`packages/pi`](../packages/pi) runs repair turns on the Pi agent runtime;
   [`packages/models`](../packages/models) builds the agent a policy names.
 - [`apps/`](../apps) are hosts. They translate their surface (flags, step
@@ -27,8 +27,8 @@ moves it.** Everything else serves that invariant:
 
 ## Refresh workflow
 
-[`refresh.ts`](../packages/engine/src/refresh.ts) defines `CarryRefresh`, keyed
-by the run identity:
+[`refresh.ts`](../packages/engine/src/refresh/refresh.ts) defines
+`CarryRefresh`, keyed by the run identity:
 
 1. **capture** fetches upstream, the published tip, and every patch branch into
    run-owned refs (`refs/carry/runs/<run>/…`). It checks that each patch branch
@@ -37,36 +37,50 @@ by the run identity:
    ([`lineage.ts`](../packages/engine/src/lineage.ts)), not by reachability, so
    a patch based on an upstream that was later force-pushed still settles, and
    the run reports `upstreamRewritten`.
-2. **settle/\<id\>**, once per patch in plan order, builds the patch's base
-   (upstream plus its dependencies' settled commits), then tries in order:
-   - the current revision;
+2. **settle/\<id\>**, once per patch after its dependencies, builds the patch's
+   base (upstream plus its dependencies' shipped commits, skipping `Subsumed`
+   dependencies), then tries in order:
+   - the current revision (settling as `Subsumed` when replaying produces no
+     diff against its base, emitting no commit while letting dependents keep
+     building on that base);
    - a repair;
-   - the published revision;
+   - the published revision (also settling as `Subsumed` if its replay produces
+     no diff against the base);
    - dropping the patch, or failing the run.
 3. **assemble** replays every shipped commit onto upstream, runs the stack
    checks, and returns the manifest. When a commit conflicts with the stack, it
    drops that patch, or an earlier droppable patch touching the same paths; when
    the stack checks fail, it tries leaving out droppable patches, latest first.
-   A non-droppable patch whose dependency is dropped fails the run.
+   A non-droppable patch whose dependency is dropped fails the run. After the
+   stack checks pass, if `strip` is configured and matches any paths in the tip,
+   `assemble` removes them in one deterministic trailing commit
+   (`carry: strip configured paths`) authored and committed by Carry at
+   upstream's commit time. [`lineage.ts`](../packages/engine/src/lineage.ts)
+   skips that trailing strip commit when reading a stack's patch commits.
 
 A replay that conflicts only in paths a `regenerate` rule covers restores those
 paths to the base and runs the rule's command, then records the regenerated
 paths in the settlement.
 
+With `concurrency` above one, settlement runs in batches. Every patch has its
+own worktree. A batch waits for all earlier batches, and assembly always uses
+plan order. Cache updates are serialized. Keep the default of one when checks
+share writable state outside their worktrees.
+
 Checks and regeneration commands run with an allowlisted environment (`PATH`,
 `HOME`, locale, temporary directory, and `checks.environment`), a time limit,
 and the last 16 KB of output kept. A result is cached in
-`<state>/cache/checks.json` by commit, commands, and environment, so an
+`<state>/cache/checks.json` by commit, commands, and check policy, so an
 unchanged patch is not checked again; the cache only skips work and is never
 trusted by promotion.
 
 The host holds a lock on the state directory for the whole run and records each
 run's configuration digest; a run identity reused under another configuration is
-refused. After each settlement it writes `runs/<run>/progress.json`, and each
-repair writes `runs/<run>/repairs/<id>.json`, so a failed run explains how far
-it got. Runs beyond `retention.runs` are pruned afterwards. Only real run
-directories with a valid run ID and a regular `config` marker containing a
-SHA-256 digest count toward retention. Unknown entries and links stay in place.
+refused. After each settlement batch it writes `runs/<run>/progress.json`, and
+each repair writes `runs/<run>/repairs/<id>.json`, so a failed run explains how
+far it got. Runs beyond `retention.runs` are pruned afterwards. Only real run
+directories with a valid run ID and a regular `config` marker containing a valid
+run marker count toward retention. Unknown entries and links stay in place.
 Refresh and pruning refuse linked `runs` or `worktrees` roots. Refresh also
 rejects a linked run directory or marker. Pruning removes the marker last so the
 next pass can find and finish an interrupted cleanup.
@@ -81,6 +95,11 @@ host and blocks. The host races the workflow against that report, interrupts the
 workflow, and fails with `RunInterrupted`. Nothing is journaled for the stopped
 step, so repeating the run after fixing the cause retries it. Genuine defects
 are not outages; they fail the run at once.
+
+New runs use `journals/<run>/journal.db` outside the artifact directory. Pruning
+clears that directory and leaves an empty `pruned/<run>` marker to prevent
+reuse. Runs with the original plain digest marker still use the shared
+`journal.db`, which pruning leaves intact for recovery.
 
 Each step is an `Activity`. Its result is journaled in SQLite
 (`ClusterWorkflowEngine` over `SingleRunner` with SQL runner storage), so
@@ -101,22 +120,26 @@ it: activity results name objects that exist only in that object store.
 
 ## Promotion
 
-[`promote.ts`](../packages/engine/src/promote.ts) trusts nothing the refresh
-wrote, because refresh runs repository code that could rewrite a manifest, the
-journal, or the object store:
+[`promote.ts`](../packages/engine/src/promote/promote.ts) trusts nothing the
+refresh wrote, because refresh runs repository code that could rewrite a
+manifest, the journal, or the object store:
 
 - the manifest must cover the plan and carry the current configuration digest;
 - promotion fetches upstream, the published branch, and every patch branch
   itself, with the forge token, and refuses an upstream that is not the fetched
   one or its ancestor;
-- [`derive.ts`](../packages/engine/src/derive.ts) re-derives every published
-  commit. An accepted or held patch is replayed from its branch's lineage with
-  Carry as committer at the upstream time, which reproduces the commit exactly.
-  An adapted revision cannot be reproduced without the model, so it must sit on
-  its derived base and change only paths its patch changed. Regenerated content
-  is accepted only in conflicted paths a rule covers. The stack is then
-  re-assembled from those commits and must equal the candidate. Dropped patches
-  must be droppable or depend on a dropped patch;
+- [`derive.ts`](../packages/engine/src/derive/derive.ts) re-derives every
+  published commit. An accepted or held patch is replayed from its branch's
+  lineage with Carry as committer at the upstream time, which reproduces the
+  commit exactly. An adapted revision cannot be reproduced without the model, so
+  it must sit on its derived base and change only paths its patch changed. A
+  `Subsumed` patch is replayed from its branch's lineage onto its derived base
+  and must produce no change; it emits no commit, its patch branch is left
+  untouched, and dependents build on that base. Regenerated content is accepted
+  only in conflicted paths a rule covers. The stack is then re-assembled from
+  the shipped commits, `strip` is applied through the same deterministic commit
+  step, and the result must equal the candidate. Dropped patches must be
+  droppable or depend on a dropped patch;
 - the published branch must still be at the value the run observed, or already
   at the candidate.
 
@@ -154,7 +177,7 @@ distinct from a forge outage even when GitHub returns null data.
 Repair is an agent loop expressed as workflow steps. Carry owns the loop, the
 opening prompt, the tools, the worktree, the time limit, the retries, and what a
 response means. An agent runtime behind the
-[`RepairAgent`](../packages/engine/src/repair-agent.ts) port owns one model
+[`RepairAgent`](../packages/engine/src/repair/agent.ts) port owns one model
 turn: it sends the conversation, runs the model's tool calls through Carry's
 toolkit, and returns the conversation in its own JSON format. The workflow
 journals that JSON, so a runtime keeps no state between turns and needs no
@@ -162,20 +185,25 @@ durability of its own.
 
 `repair.harness` picks the runtime, and
 [`@carry/models`](../packages/models/src/agent.ts) builds it for the model
-`repair.model` names (`anthropic/<model>` or `openai/<model>`), with the API key
-from the host's environment:
+`repair.model` names (`<provider>/<model>`, where `provider` is `anthropic`,
+`openai`, `opencode`, or `radius`), with the provider's API key from the host's
+environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENCODE_API_KEY`, or
+`RADIUS_API_KEY`):
 
 - `effect` (the default): [Effect AI](../packages/engine/src/effect-agent.ts),
   one `generateText` call per turn, the conversation journaled as an encoded
-  `Prompt`.
-- `pi`: [Pi](../packages/pi/src/agent.ts) (`pi-agent-core` and `pi-ai`). Each
-  turn builds a Pi agent from the journaled transcript, ends it after the
-  model's first answer with `finishTurn`, and returns Pi's transcript. Carry's
-  Effect toolkit is handed to Pi as JSON Schema tools whose calls run back
-  through the toolkit, so both runtimes run the same confined tools. The model
-  must be in Pi's built-in catalog. Pi exposes message types without runtime
-  codecs, so [the adapter](../packages/pi/src/transcript.ts) checks the journal
-  against handwritten Effect schemas in place to preserve provider extensions.
+  `Prompt`. Supports `anthropic` and `openai`; naming `opencode` or `radius`
+  with `repair.harness = "effect"` fails up front as `ModelUnavailable`.
+- `pi`: [Pi](../packages/pi/src/agent.ts) (`pi-agent-core` and `pi-ai`), with
+  [`providers.ts`](../packages/pi/src/providers.ts) wiring `anthropic`,
+  `openai`, `opencode`, and `radius`. Each turn builds a Pi agent from the
+  journaled transcript, ends it after the model's first answer with
+  `finishTurn`, and returns Pi's transcript. Carry's Effect toolkit is handed to
+  Pi as JSON Schema tools whose calls run back through the toolkit, so both
+  runtimes run the same confined tools. The model must be in Pi's built-in
+  catalog. Pi exposes message types without runtime codecs, so
+  [the adapter](../packages/pi/src/transcript.ts) checks the journal against
+  handwritten Effect schemas in place to preserve provider extensions.
 
 When a patch's current revision conflicts or fails its checks,
 [`settle/<id>`](../packages/engine/src/settle.ts) returns `NeedsRepair`. It
@@ -183,10 +211,10 @@ holds the failure, the gathered context, and a snapshot commit of the failed
 worktree, conflict markers included. The workflow then runs:
 
 1. **`repair/<id>/<n>`**, one activity per model turn
-   ([`repair-turn.ts`](../packages/engine/src/repair-turn.ts)). A turn resets
+   ([`repair/turn.ts`](../packages/engine/src/repair/turn.ts)). A turn resets
    the patch's worktree to the previous snapshot, then asks the agent runtime
    for one turn with the conversation so far and Carry's
-   [toolkit](../packages/engine/src/repair-tools.ts). It records the extended
+   [toolkit](../packages/engine/src/repair/tools.ts). It records the extended
    conversation and a new snapshot commit. `finish` ends the repair, `decline`
    gives up on it, and at most `repair.maxTurns` turns run. A reply with text
    but no tool call, or one cut off by the output limit, gets a reminder on the
@@ -200,21 +228,21 @@ worktree, conflict markers included. The workflow then runs:
    with the reason.
 
 Because turns are activities, a resumed run replays completed turns from the
-journal and never pays for a model call twice. Because each turn restores its
+journal without repeating completed calls. Because each turn restores its
 worktree from a snapshot commit, a crash mid-turn loses only that turn.
 
-The toolkit offers `read_file`, `list_files`, `write_file`, `replace_in_file`,
-`run_checks`, `finish`, and `decline`. A path must be relative and is refused if
-it leaves the worktree or names `.git` in any case at any depth. Reads may
-follow a symbolic link only to a target inside the worktree; writes never follow
-one (`O_NOFOLLOW`). Tool failures, including unknown tools and invalid
-parameters, go back to the model as results. Each turn sends only the new
-messages to the runtime, which journals them; the history is rebuilt from the
-journal. A provider failure is retried with backoff; when retries run out, the
-run stops as an outage.
+The toolkit offers `read_file`, `list_files`, `search_text`, `write_file`,
+`replace_in_file`, `run_checks`, `finish`, and `decline`. A path must be
+relative and is refused if it leaves the worktree or names `.git` in any case at
+any depth. Reads may follow a symbolic link only to a target inside the
+worktree; writes never follow one (`O_NOFOLLOW`). Tool failures, including
+unknown tools and invalid parameters, go back to the model as results. Each turn
+sends only the new messages to the runtime, which journals them; the history is
+rebuilt from the journal. A provider failure is retried with backoff; when
+retries run out, the run stops as an outage.
 
 The first turn's prompt carries the
-[context](../packages/engine/src/repair-context.ts) as JSON:
+[context](../packages/engine/src/repair/context.ts) as JSON:
 
 - the patch's intent;
 - its revision's message and diff;
@@ -222,9 +250,27 @@ The first turn's prompt carries the
 - the failure: conflict paths, or a check's command, exit status, and output;
 - the checks the result must pass.
 
+The `search_text` tool searches for a single literal line fragment within a
+relative file or directory. Results include line and column numbers and indicate
+whether traversal hit a limit. It skips binary and oversized files.
+
 Every source carries a coverage of `complete`, `partial`, or `unavailable`, so
 the model cannot mistake an absent source (upstream discussions, prior runs) for
 an empty one.
+
+The CLI and Action can opt into public GitHub context with
+`repair.githubDiscussions`. Carry reads up to three distinct local `#123`
+references from upstream subjects through the public issues API. It sends no
+credentials and includes at most 1,000 characters per issue or pull request.
+`repair.priorRuns` reads settlement tags from the three most recently modified
+local run directories excluding this one. These sources are partial and recorded
+with the settlement. Fresh CI runners have no prior local manifests.
+
+With `repair.maxHistoryChars`, the next turn after a transcript exceeds the
+configured serialized length starts from the original request, the previous
+snapshot and up to 2,048 characters of recent notes. Usage is journaled
+separately, so resetting the transcript or replaying a run preserves the
+per-patch token and cost counters.
 
 ## Decisions
 
@@ -272,28 +318,16 @@ Each workaround lives in one function in `@carry/git`:
 
 These are deliberate gaps, not omissions:
 
-- **Coding-agent features.** Neither runtime compacts long conversations or
-  offers search tools yet. Pi's `pi-coding-agent` has both, behind the packaging
-  costs recorded in the decisions table. Out-of-process harnesses (OpenCode,
-  Codex, Claude Code) would run a whole agent per step instead of one turn; they
-  are not built.
-- **Check sandboxing.** Checks no longer see Carry's environment and have a time
-  limit, but they still run as Carry's user with network and file system access.
-  A container or sandbox per check is not built.
-- **Repair budgets beyond turns.** There is no token or cost budget, only
-  `maxTurns` and a per-turn timeout.
-- **Forge and history context.** `upstreamDiscussions` and `priorRuns` are
-  reported `unavailable` until a GitHub adapter reads upstream pull requests and
-  issues, and earlier manifests.
-- **GitHub end to end.** The GitHub transaction is tested against a fake GraphQL
-  endpoint and a local staging remote. Pushing `refs/carry/staging/*` to
-  github.com and the live `updateRefs` call have not been exercised.
-- **Parallel settlement.** Patches settle sequentially. Independent patches at
-  the same dependency depth can run concurrently in separate worktrees, or on
-  separate runners through a dispatch executor.
-- **Attention reporting.** Keeping a single "needs attention" issue in sync from
-  run state belongs in a GitHub host adapter fed by the manifest.
-- **Journal retention.** Runs, worktrees, and backups are pruned, but the SQLite
-  journal keeps every run's entries.
+- **External coding agents.** The two in-process runtimes run one turn per
+  activity. An external harness would need its own recovery contract.
+- **Distributed execution.** Parallel settlement runs inside one process. Moving
+  a run between runners would require transferring the recorded Git objects and
+  journal together.
+- **Automated live GitHub tests.** The repository's own test suite exercises the
+  GitHub transaction against a fake GraphQL endpoint and a local staging remote.
+  Live atomic promotions on github.com (pushing `refs/carry/staging/*` and
+  moving refs via `updateRefs`) have succeeded in `gkze/opencode` (run
+  `49011006558`) and `gkze/opencodex` (run `49011010029`), but no automated
+  live-forge test suite runs in this repository.
 - **Publishing products.** Versioning, packages, and releases stay in each
   fork's own workflows, downstream of `candidate`.

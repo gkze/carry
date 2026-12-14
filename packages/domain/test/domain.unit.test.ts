@@ -5,7 +5,7 @@ import { Effect, Exit, Result, Schema } from "effect";
 
 import { configDigest, decodeConfig, Patch } from "@carry/domain/config";
 import { PatchId } from "@carry/domain/identifiers";
-import { plan } from "@carry/domain/plan";
+import { plan, settlementBatches } from "@carry/domain/plan";
 import { checkCoverage, StackManifest } from "@carry/domain/settlement";
 
 const patch = Schema.decodeUnknownSync(Patch);
@@ -162,4 +162,15 @@ await test("coverage rejects manifests that disagree with the plan", () => {
     [{ commit: sha("5"), patch: "a" }],
   );
   assert.ok(Result.isFailure(checkCoverage(planned.success, missing)));
+});
+
+await test("settlement batches separate dependencies and preserve serial order by default", () => {
+  const planned = plan(patches);
+  assert.ok(Result.isSuccess(planned));
+  const batches = (limit: number) =>
+    settlementBatches(planned.success, limit).map((group) =>
+      group.map((entry) => entry.id),
+    );
+  assert.deepEqual(batches(1), [["a"], ["b"], ["c"], ["d"]]);
+  assert.deepEqual(batches(2), [["a", "d"], ["b"], ["c"]]);
 });

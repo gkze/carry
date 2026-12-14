@@ -12,7 +12,7 @@
  */
 import { createHash } from "node:crypto";
 
-import { Effect, FileSystem, Schema } from "effect";
+import { Effect, FileSystem, Schema, Semaphore } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
 import type { Command } from "@carry/domain/config";
@@ -24,7 +24,7 @@ import { rulesFor } from "./replay";
 import type { ReplayEnvironment, Regenerator } from "./replay";
 import { committer, keep } from "./run";
 import type { RunContext } from "./run";
-import { cannotRun, runCommand, verify } from "./verify";
+import { verify } from "./verify";
 import type { Verification } from "./verify";
 
 type Spawner = ChildProcessSpawner.ChildProcessSpawner;
@@ -41,16 +41,12 @@ const regenerator =
       const commands = [...new Set(matched.flat())].map(
         ({ command }) => command,
       );
-      for (const command of commands) {
-        const outcome = yield* runCommand(
-          context.payload.config.checks,
-          worktree.directory,
-          command,
-        );
-        if (outcome._tag === "Unrunnable") return yield* cannotRun(outcome);
-        if (outcome.exitCode !== 0) return;
-      }
-      return paths;
+      const result = yield* verify(
+        context.payload.config.checks,
+        worktree.directory,
+        commands,
+      );
+      return result._tag === "Passed" ? paths : undefined;
     });
 
 /**
@@ -78,9 +74,9 @@ const cacheKey = (
   createHash("sha256")
     .update(
       JSON.stringify({
+        checks: context.payload.config.checks,
         commands,
         commit,
-        environment: context.payload.config.checks.environment,
       }),
     )
     .digest("hex");
@@ -91,12 +87,15 @@ const readCache = (file: string) =>
     Effect.orElseSucceed((): typeof CacheFile.Type => ({})),
   );
 
+// Concurrent checks must merge their updates to the shared cache file.
+const cacheLock = Semaphore.makeUnsafe(1);
 const recordPass = (file: string, key: string) =>
   readCache(file).pipe(
     Effect.flatMap((cache) =>
       Schema.encodeEffect(CacheFile)({ ...cache, [key]: true }),
     ),
     Effect.flatMap((encoded) => writeFileAtomic(file, encoded)),
+    cacheLock.withPermits(1),
     Effect.tapError((error) =>
       Effect.logWarning(
         `could not update check cache ${file}: ${error.message}`,

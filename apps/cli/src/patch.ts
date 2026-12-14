@@ -72,8 +72,11 @@ const patchCheckCommand = Command.make(
         config: loaded.config,
         repository: options.repository,
       }).pipe(Effect.provide(yield* credentials));
-      for (const report of reports)
-        yield* Console.log(`${report.patch}: ${report.problem ?? "ok"}`);
+      yield* Effect.forEach(
+        reports,
+        (report) => Console.log(`${report.patch}: ${report.problem ?? "ok"}`),
+        { discard: true },
+      );
       if (reports.some((report) => report.problem !== undefined))
         process.exitCode = 1;
     }),

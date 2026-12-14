@@ -10,7 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import type { CheckPolicy, Command } from "@carry/domain/config";
 
-import { commandEnvironment, withDeadline } from "./check-policy";
+import { checkLaunch, withDeadline } from "./check-policy";
 import { outage } from "./outage";
 
 /** Keep the end of a failing check's output, where its diagnosis usually is. */
@@ -67,7 +67,11 @@ const spawn = (policy: CheckPolicy, cwd: string, command: Command) =>
   Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const [program, ...args] = command;
+      const { program, args, env } = checkLaunch(
+        policy,
+        { command, directory: cwd },
+        yield* CheckEnvironment,
+      );
       /*
        * The spawner starts each command in its own process group and kills the
        * group when the scope closes, so a timeout ends grandchildren too.
@@ -75,7 +79,7 @@ const spawn = (policy: CheckPolicy, cwd: string, command: Command) =>
       const handle = yield* spawner.spawn(
         ChildProcess.make(program, args, {
           cwd,
-          env: commandEnvironment(policy, yield* CheckEnvironment),
+          env,
           extendEnv: false,
           forceKillAfter: Duration.seconds(graceSeconds),
           stdin: "ignore",
@@ -91,6 +95,12 @@ const spawn = (policy: CheckPolicy, cwd: string, command: Command) =>
         ],
         { concurrency: "unbounded" },
       );
+      if (
+        policy.sandbox === "bubblewrap" &&
+        exitCode !== 0 &&
+        output.startsWith("bwrap:")
+      )
+        return { _tag: "Unrunnable", command, reason: output } as const;
       return { _tag: "Exited", exitCode: Number(exitCode), output } as const;
     }),
   ).pipe(
@@ -124,20 +134,26 @@ export const verifyOrUnrunnable = (
   cwd: string,
   commands: readonly Command[],
 ) =>
-  Effect.gen(function* () {
-    for (const command of commands) {
-      const outcome = yield* runCommand(policy, cwd, command);
-      if (outcome._tag === "Unrunnable") return outcome;
-      if (outcome.exitCode !== 0)
-        return {
-          _tag: "Failed",
-          command,
-          exitCode: outcome.exitCode,
-          output: outcome.output,
-        } satisfies Verification;
-    }
-    return { _tag: "Passed" } satisfies Verification;
-  });
+  Effect.reduce(
+    commands,
+    (): Unrunnable | Verification => ({ _tag: "Passed" }),
+    (state, command) =>
+      state._tag === "Passed"
+        ? runCommand(policy, cwd, command).pipe(
+            Effect.map((outcome): Unrunnable | Verification => {
+              if (outcome._tag === "Unrunnable") return outcome;
+              return outcome.exitCode === 0
+                ? { _tag: "Passed" }
+                : {
+                    _tag: "Failed",
+                    command,
+                    exitCode: outcome.exitCode,
+                    output: outcome.output,
+                  };
+            }),
+          )
+        : Effect.succeed(state),
+  );
 
 /** A command that cannot start: an outage the journal does not record. */
 export const cannotRun = ({ command, reason }: Unrunnable) =>

@@ -111,8 +111,19 @@ export const stateDirectory = (repository: string, explicit?: string) =>
       )
     : Effect.succeed(path.resolve(explicit));
 
-/** The run journal shared by every run in a state directory. */
-export const journalPath = (state: string) => path.join(state, "journal.db");
+/** Keep databases outside the run artifacts uploaded by CI. */
+export const journalDirectory = (state: string, run: string) =>
+  path.join(state, "journals", run);
+
+/** Omit the run only for the original shared journal. */
+export const journalPath = (state: string, run?: RunId) =>
+  path.join(
+    run === undefined ? state : journalDirectory(state, run),
+    "journal.db",
+  );
+
+export const prunedPath = (state: string, run: string) =>
+  path.join(state, "pruned", run);
 
 /** The directory holding every run's reports and manifests. */
 export const runsDirectory = (state: string) => path.join(state, "runs");

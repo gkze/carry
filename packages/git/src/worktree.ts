@@ -102,13 +102,14 @@ export const reset = ({ repository }: Worktree, at: Sha) =>
     });
   });
 
-const conflicted = (index: Es.Index) => {
-  const paths = new Set<string>();
-  for (const entry of index.entries())
-    if (((entry.flags >> stageShift) & stageMask) !== 0)
-      paths.add(entry.path.toString("utf8"));
-  return [...paths].toSorted();
-};
+const conflicted = (index: Es.Index) =>
+  [
+    ...new Set(
+      [...index.entries()]
+        .filter((entry) => ((entry.flags >> stageShift) & stageMask) !== 0)
+        .map((entry) => entry.path.toString("utf8")),
+    ),
+  ].toSorted();
 
 export type Applied =
   | { readonly _tag: "Clean" }

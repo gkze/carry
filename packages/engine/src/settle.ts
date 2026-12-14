@@ -13,9 +13,9 @@ import type { BaseInput } from "./base";
 import { attemptCurrent } from "./current";
 import { InvalidPatch } from "./errors";
 import { blockedBy } from "./hold";
-import { gatherContext } from "./repair-context";
-import { NeedsRepair } from "./repair-state";
-import { snapshotWorktree } from "./repair-turn";
+import { gatherContext } from "./repair/context";
+import { NeedsRepair } from "./repair/state";
+import { snapshotWorktree } from "./repair/turn";
 import { keep, workspace } from "./run";
 import type { RunContext } from "./run";
 
@@ -64,6 +64,7 @@ export const settle = (context: RunContext, input: BaseInput) =>
       base,
       failure: current.failure,
       patch,
+      payload: context.payload,
       repository: worktree.repository,
       source,
       upstream: context.capture.upstream,

@@ -43,40 +43,48 @@ const decodeSha = Schema.decodeUnknownOption(Sha);
 /** The patch commits on top of `tip`, newest first, and their boundary. */
 export const lineage = (repository: Repository, tip: Sha) =>
   Effect.gen(function* () {
-    const commits: LineageCommit[] = [];
-    let at = tip;
     /* Skip a trailing deterministic strip commit to read the stack beneath. */
-    const head = yield* readCommit(repository, at);
-    if (head.message === stripCommitMessage) {
-      const below = yield* singleParent(repository, at);
-      if (below._tag === "Parent") at = below.sha;
-    }
-    while (commits.length < lineageLimit) {
-      const { message } = yield* readCommit(repository, at);
-      const ids = trailerValues(message, patchIdTrailer);
-      const [only] = ids;
-      const patch = ids.length === 1 ? decodePatch(only) : Option.none();
-      if (Option.isNone(patch))
-        return { boundary: at, commits } satisfies Lineage;
-      const below = yield* singleParent(repository, at);
-      if (below._tag !== "Parent")
-        return { boundary: at, commits } satisfies Lineage;
-      const [recorded] = trailerValues(message, patchSourceTrailer);
-      const source = decodeSha(recorded);
-      commits.push({
-        id: at,
-        message,
-        patch: patch.value,
-        ...(Option.isSome(source) ? { source: source.value } : {}),
-      });
-      at = below.sha;
-    }
-    return yield* new GitError({
-      operation: `walk patch lineage from ${tip}`,
-      reason:
-        `exceeded ${String(lineageLimit)} patch commits without ` +
-        "reaching a boundary",
-    });
+    const head = yield* readCommit(repository, tip);
+    const start =
+      head.message === stripCommitMessage
+        ? yield* singleParent(repository, tip).pipe(
+            Effect.map((below) => (below._tag === "Parent" ? below.sha : tip)),
+          )
+        : tip;
+    const walk = (
+      at: Sha,
+      commits: readonly LineageCommit[],
+    ): Effect.Effect<Lineage, GitError> =>
+      commits.length >= lineageLimit
+        ? Effect.fail(
+            new GitError({
+              operation: `walk patch lineage from ${tip}`,
+              reason:
+                `exceeded ${String(lineageLimit)} patch commits without ` +
+                "reaching a boundary",
+            }),
+          )
+        : Effect.gen(function* () {
+            const { message } = yield* readCommit(repository, at);
+            const ids = trailerValues(message, patchIdTrailer);
+            const [only] = ids;
+            const patch = ids.length === 1 ? decodePatch(only) : Option.none();
+            if (Option.isNone(patch)) return { boundary: at, commits };
+            const below = yield* singleParent(repository, at);
+            if (below._tag !== "Parent") return { boundary: at, commits };
+            const [recorded] = trailerValues(message, patchSourceTrailer);
+            const source = decodeSha(recorded);
+            return yield* walk(below.sha, [
+              ...commits,
+              {
+                id: at,
+                message,
+                patch: patch.value,
+                ...(Option.isSome(source) ? { source: source.value } : {}),
+              },
+            ]);
+          });
+    return yield* walk(start, []);
   });
 
 /**

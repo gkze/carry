@@ -24,7 +24,95 @@ export interface Plan {
   readonly order: readonly Patch[];
 }
 
-type Visit = Result.Result<void, PlanError>;
+interface PlanState {
+  readonly closure: ReadonlyMap<PatchId, readonly PatchId[]>;
+  readonly order: readonly Patch[];
+}
+
+const indexPatches = (
+  patches: readonly Patch[],
+): Result.Result<ReadonlyMap<PatchId, Patch>, PlanError> =>
+  patches.reduce<Result.Result<ReadonlyMap<PatchId, Patch>, PlanError>>(
+    (acc, patch) =>
+      Result.flatMap(acc, (byId) =>
+        byId.has(patch.id)
+          ? Result.fail(
+              new PlanError({
+                detail: "declared more than once",
+                patch: patch.id,
+                problem: "duplicate",
+              }),
+            )
+          : Result.succeed(new Map([...byId, [patch.id, patch]])),
+      ),
+    Result.succeed(new Map<PatchId, Patch>()),
+  );
+
+interface VisitContext {
+  readonly byId: ReadonlyMap<PatchId, Patch>;
+  readonly state: PlanState;
+  readonly visiting: ReadonlySet<PatchId>;
+}
+
+const visitPatch = (
+  { byId, state, visiting }: VisitContext,
+  patch: Patch,
+): Result.Result<PlanState, PlanError> => {
+  if (state.closure.has(patch.id)) return Result.succeed(state);
+  if (visiting.has(patch.id))
+    return Result.fail(
+      new PlanError({
+        detail: "requires itself through its dependencies",
+        patch: patch.id,
+        problem: "cycle",
+      }),
+    );
+  const nextVisiting = new Set([...visiting, patch.id]);
+  const visitedDeps = patch.requires.reduce<
+    Result.Result<
+      { readonly reached: ReadonlySet<PatchId>; readonly state: PlanState },
+      PlanError
+    >
+  >(
+    (acc, id) =>
+      Result.flatMap(acc, ({ reached, state: current }) => {
+        const dependency = byId.get(id);
+        if (dependency === undefined)
+          return Result.fail(
+            new PlanError({
+              detail: `requires undeclared patch ${id}`,
+              patch: patch.id,
+              problem: "missing-dependency",
+            }),
+          );
+        return Result.map(
+          visitPatch(
+            { byId, state: current, visiting: nextVisiting },
+            dependency,
+          ),
+          (updated) => ({
+            reached: new Set([
+              ...reached,
+              ...(updated.closure.get(id) ?? []),
+              id,
+            ]),
+            state: updated,
+          }),
+        );
+      }),
+    Result.succeed({ reached: new Set<PatchId>(), state }),
+  );
+  return Result.map(visitedDeps, ({ reached, state: updated }) => ({
+    closure: new Map([
+      ...updated.closure,
+      [
+        patch.id,
+        updated.order.map(({ id }) => id).filter((id) => reached.has(id)),
+      ],
+    ]),
+    order: [...updated.order, patch],
+  }));
+};
 
 /**
  * Order patches so dependencies come first, keeping configuration order
@@ -33,60 +121,56 @@ type Visit = Result.Result<void, PlanError>;
  */
 export const plan = (
   patches: readonly Patch[],
-): Result.Result<Plan, PlanError> => {
-  const byId = new Map<PatchId, Patch>();
-  for (const patch of patches) {
-    if (byId.has(patch.id))
-      return Result.fail(
-        new PlanError({
-          detail: "declared more than once",
-          patch: patch.id,
-          problem: "duplicate",
-        }),
+): Result.Result<Plan, PlanError> =>
+  Result.flatMap(indexPatches(patches), (byId) =>
+    patches.reduce<Result.Result<PlanState, PlanError>>(
+      (acc, patch) =>
+        Result.flatMap(acc, (state) =>
+          visitPatch({ byId, state, visiting: new Set<PatchId>() }, patch),
+        ),
+      Result.succeed<PlanState>({
+        closure: new Map<PatchId, readonly PatchId[]>(),
+        order: [],
+      }),
+    ),
+  );
+
+const findOpenSlot = (
+  batches: readonly (readonly Patch[])[],
+  from: number,
+  limit: number,
+): number =>
+  batches[from]?.length === limit
+    ? findOpenSlot(batches, from + 1, limit)
+    : from;
+
+/** Place each patch after its dependencies in the earliest free batch. */
+export const settlementBatches = (
+  { order }: Plan,
+  limit: number,
+): readonly (readonly Patch[])[] =>
+  order.reduce<{
+    readonly batches: readonly (readonly Patch[])[];
+    readonly firstFree: number;
+    readonly ready: ReadonlyMap<PatchId, number>;
+  }>(
+    ({ batches, firstFree, ready }, patch) => {
+      const earliest = patch.requires.reduce(
+        (current, dependency) => Math.max(current, ready.get(dependency) ?? 0),
+        firstFree,
       );
-    byId.set(patch.id, patch);
-  }
-  const order: Patch[] = [];
-  const closure = new Map<PatchId, readonly PatchId[]>();
-  const visiting = new Set<PatchId>();
-  const visit = (patch: Patch): Visit => {
-    if (closure.has(patch.id)) return Result.void;
-    if (visiting.has(patch.id))
-      return Result.fail(
-        new PlanError({
-          detail: "requires itself through its dependencies",
-          patch: patch.id,
-          problem: "cycle",
-        }),
-      );
-    visiting.add(patch.id);
-    const reached = new Set<PatchId>();
-    for (const id of patch.requires) {
-      const dependency = byId.get(id);
-      if (dependency === undefined)
-        return Result.fail(
-          new PlanError({
-            detail: `requires undeclared patch ${id}`,
-            patch: patch.id,
-            problem: "missing-dependency",
-          }),
-        );
-      const visited = visit(dependency);
-      if (Result.isFailure(visited)) return visited;
-      for (const inherited of closure.get(id) ?? []) reached.add(inherited);
-      reached.add(id);
-    }
-    visiting.delete(patch.id);
-    closure.set(
-      patch.id,
-      order.map(({ id }) => id).filter((id) => reached.has(id)),
-    );
-    order.push(patch);
-    return Result.void;
-  };
-  for (const patch of patches) {
-    const visited = visit(patch);
-    if (Result.isFailure(visited)) return Result.fail(visited.failure);
-  }
-  return Result.succeed({ closure, order });
-};
+      const index = findOpenSlot(batches, earliest, limit);
+      const nextBatches =
+        index < batches.length
+          ? batches.map((batch, slot) =>
+              slot === index ? [...batch, patch] : batch,
+            )
+          : [...batches, [patch]];
+      return {
+        batches: nextBatches,
+        firstFree: findOpenSlot(nextBatches, firstFree, limit),
+        ready: new Map([...ready, [patch.id, index + 1]]),
+      };
+    },
+    { batches: [], firstFree: 0, ready: new Map<PatchId, number>() },
+  ).batches;

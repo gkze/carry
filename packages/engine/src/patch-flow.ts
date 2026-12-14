@@ -12,7 +12,7 @@ import { Settlement } from "@carry/domain/settlement";
 import type { BaseInput } from "./base";
 import { conclude } from "./conclude";
 import { asGitFailure, RefreshError } from "./errors";
-import { repair } from "./repair-loop";
+import { repair } from "./repair/loop";
 import type { RunContext } from "./run";
 import { settle, Step } from "./settle";
 

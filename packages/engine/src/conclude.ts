@@ -10,10 +10,10 @@ import type { Patch } from "@carry/domain/config";
 import type { Settlement } from "@carry/domain/settlement";
 
 import { hold } from "./hold";
-import { adoptRepair } from "./repair-commit";
-import type { RepairOutcome } from "./repair-loop";
-import { describeFailure } from "./repair-state";
-import type { NeedsRepair } from "./repair-state";
+import { adoptRepair } from "./repair/commit";
+import type { RepairOutcome } from "./repair/loop";
+import { describeFailure } from "./repair/state";
+import type { NeedsRepair } from "./repair/state";
 import { workspace } from "./run";
 import type { RunContext } from "./run";
 
