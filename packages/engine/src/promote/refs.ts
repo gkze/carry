@@ -1,17 +1,16 @@
+import type { RefChange } from "#src/transaction";
 /*
  * The refs a promotion moves: the published branch, each accepted or adapted
  * patch branch, each proposal's review branch, the backup of a replaced
  * published tip, and the deletion of backups beyond the retention.
  */
 import type { CarryConfig } from "@carry/domain/config";
+import { branchRef, reviewRef } from "@carry/domain/identifiers";
 import type { Sha } from "@carry/domain/identifiers";
 import { proposalOf } from "@carry/domain/settlement";
 import type { StackManifest } from "@carry/domain/settlement";
 
-import { headRef, reviewRef } from "../run";
-import type { RefChange } from "../transaction";
-
-export { reviewRef } from "../run";
+export { reviewRef } from "@carry/domain/identifiers";
 
 /** Remote refs that keep replaced published tips reachable. */
 export const backupPrefix = "refs/carry/backups/";
@@ -23,103 +22,73 @@ const timeDigits = 12;
 export const backupRef = (previous: Sha, time: number) =>
   `${backupPrefix}${String(time).padStart(timeDigits, "0")}-${previous}`;
 
-const change = (ref: string, to: Sha, expected?: Sha): RefChange =>
-  expected === undefined ? { ref, to } : { expected, ref, to };
-
 interface PromotionPlan {
   readonly config: CarryConfig;
   readonly manifest: StackManifest;
 }
 
-/** Unique remote ref names that a promotion needs to read before applying. */
-export const trackedRefs = (
+interface RefTarget {
+  readonly ref: string;
+  readonly to: Sha;
+  /** Patch updates must still be leased on their original source. */
+  readonly source?: Sha;
+}
+
+/** One projection drives both the remote read and its leased updates. */
+export const refTargets = (
   { config, manifest }: PromotionPlan,
   backup: string | undefined,
-): readonly string[] => {
+): readonly RefTarget[] => {
   const branches = new Map(
     config.patches.map((patch) => [patch.id, patch.branch]),
   );
-  const settlementRefs = manifest.settlements.flatMap((settlement) => {
-    const branch = branches.get(settlement.patch);
-    const branchRefs =
-      branch !== undefined &&
-      (settlement._tag === "Accepted" || settlement._tag === "Adapted")
-        ? [headRef(branch)]
-        : [];
-    const reviewRefs =
-      proposalOf(settlement) === undefined ? [] : [reviewRef(settlement.patch)];
-    return [...branchRefs, ...reviewRefs];
-  });
   return [
-    ...new Set([
-      headRef(config.fork.branch),
-      ...(backup !== undefined && manifest.previous !== undefined
-        ? [backup]
-        : []),
-      ...settlementRefs,
-    ]),
-  ];
-};
-
-/** Pending changes implied by the manifest, leased on `current`. */
-export const plannedChanges = (
-  { config, manifest }: PromotionPlan,
-  current: ReadonlyMap<string, Sha>,
-  backup: string | undefined,
-) => {
-  const branches = new Map(
-    config.patches.map((patch) => [patch.id, patch.branch]),
-  );
-  const published = headRef(config.fork.branch);
-  const settlementChanges = manifest.settlements.flatMap((settlement) => {
-    const branch = branches.get(settlement.patch);
-    const branchChange =
-      branch !== undefined &&
-      (settlement._tag === "Accepted" || settlement._tag === "Adapted")
-        ? (() => {
-            const ref = headRef(branch);
-            const found = current.get(ref);
-            // Repeated promotion finds the branch already at its new commit.
-            const expected =
-              found === settlement.commit ? found : settlement.source;
-            return [change(ref, settlement.commit, expected)];
-          })()
-        : [];
-    const proposal = proposalOf(settlement);
-    const reviewChange =
-      proposal === undefined
-        ? []
-        : [
-            change(
-              reviewRef(settlement.patch),
-              proposal,
-              current.get(reviewRef(settlement.patch)),
-            ),
-          ];
-    return [...branchChange, ...reviewChange];
-  });
-  const changes = [
-    change(published, manifest.candidate, current.get(published)),
+    { ref: branchRef(config.fork.branch), to: manifest.candidate },
     ...(backup !== undefined && manifest.previous !== undefined
-      ? [change(backup, manifest.previous, current.get(backup))]
+      ? [{ ref: backup, to: manifest.previous }]
       : []),
-    ...settlementChanges,
+    ...manifest.settlements.flatMap<RefTarget>((settlement) => {
+      const branch = branches.get(settlement.patch);
+      if (
+        branch !== undefined &&
+        (settlement._tag === "Accepted" || settlement._tag === "Adapted")
+      )
+        return [
+          {
+            ref: branchRef(branch),
+            source: settlement.source,
+            to: settlement.commit,
+          },
+        ];
+      const proposal = proposalOf(settlement);
+      return proposal === undefined
+        ? []
+        : [{ ref: reviewRef(settlement.patch), to: proposal }];
+    }),
   ];
-  return changes.filter(({ ref, to }) => current.get(ref) !== to);
 };
 
-/** Deletions of the oldest backups beyond `keep`, once `adding` is added. */
+export const plannedChanges = (
+  targets: readonly RefTarget[],
+  current: ReadonlyMap<string, Sha>,
+): readonly RefChange[] =>
+  targets.flatMap<RefChange>(({ ref, source, to }) => {
+    const found = current.get(ref);
+    if (found === to) return [];
+    const expected = source ?? found;
+    return [expected === undefined ? { ref, to } : { expected, ref, to }];
+  });
+
+/** Reserve the replaced tip's slot even if upstream rewound its timestamp. */
 export const expiredBackups = (
   existing: ReadonlyMap<string, Sha>,
   adding: string | undefined,
   keep: number,
 ): RefChange[] => {
-  const names = [
-    ...new Set([...existing.keys(), ...(adding === undefined ? [] : [adding])]),
-  ].toSorted();
+  const available = adding === undefined ? keep : keep - 1;
+  const names = [...existing.keys()].filter((ref) => ref !== adding).toSorted();
   return names
-    .slice(0, Math.max(0, names.length - keep))
-    .filter((ref) => ref !== adding)
+    .slice(0, Math.max(0, names.length - available))
     .flatMap((ref) => {
       const expected = existing.get(ref);
       return expected === undefined ? [] : [{ expected, ref }];

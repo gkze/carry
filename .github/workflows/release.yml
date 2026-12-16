@@ -1,6 +1,8 @@
 name: Release
 
 on:
+  # Build and load every target without publishing or updating any refs.
+  workflow_dispatch:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
@@ -9,16 +11,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   check:
-    name: Verify tagged commit
+    name: Verify selected commit
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
     steps:
-      - name: Check out tag
+      - name: Check out selected revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -32,15 +36,84 @@ jobs:
       - name: Check
         run: bun run check
 
-  publish-github:
-    name: Create GitHub Release and update Action major tag
+      - name: Verify staging without changing workspace manifests
+        run: |
+          cp packages/carry/package.json "$RUNNER_TEMP/carry-package.json"
+          bun run dev npm publish --version 0.0.1 --dry-run
+          cmp "$RUNNER_TEMP/carry-package.json" packages/carry/package.json
+          test ! -e packages/carry/README.md
+          test ! -e packages/carry/LICENSE
+
+      - name: Select published binding targets
+        id: targets
+        run: |
+          bun -e '
+            import { nativeMatrix } from "./packages/dev/src/npm-policy.ts";
+            console.log("matrix=" + JSON.stringify({ include: nativeMatrix }));
+          ' >> "$GITHUB_OUTPUT"
+
+  native:
     needs: check
+    name: Build ${{ matrix.target }} binding
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.check.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - name: Check out selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - name: Set up OpenSSL build tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nasm strawberryperl --yes --no-progress
+          "C:\Program Files\NASM" >> $env:GITHUB_PATH
+          "C:\Strawberry\perl\bin" >> $env:GITHUB_PATH
+
+      - name: Build and load native module
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          build='cd packages/es-git && bash build.sh && bun -e "require(\"./index.cjs\")"'
+          if [[ "$TARGET" == *-musl ]]; then
+            docker run --rm --user 0:0 --entrypoint /bin/sh -v "$PWD:/work" -w /work \
+              "oven/bun:$(bun --version)-alpine" -ec "
+                apk add --no-cache patch curl bash tar build-base cmake perl cargo rust linux-headers python3 pkgconf
+                $build
+              "
+          else
+            bash -ec "$build"
+          fi
+          test "$(cat packages/es-git/target.txt)" = "$TARGET"
+
+      - name: Upload tested binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.target }}
+          path: packages/es-git/native.node
+          if-no-files-found: error
+
+  publish-github:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: Create GitHub Release and update Action major tag
+    needs: native
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: write
     steps:
-      - name: Check out tag
+      - name: Check out selected revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -62,15 +135,16 @@ jobs:
         run: bun run dev release major-tag
 
   publish-npm:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     name: Publish @gkze/carry to npm
-    needs: check
+    needs: native
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Check out tag
+      - name: Check out selected revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -81,7 +155,12 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Stamp, verify, and publish @gkze/carry
+      - name: Collect native npm packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: packages/es-git/artifacts
+
+      - name: Stamp, verify, and publish bindings and @gkze/carry
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: bun run dev release npm

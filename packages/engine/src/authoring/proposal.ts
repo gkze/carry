@@ -4,15 +4,14 @@
  */
 import { Effect } from "effect";
 
+import { credentialOption, Credentials } from "#src/credentials";
+import { reviewRef } from "#src/promote/promote";
 import type { CarryConfig, Patch } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
-import { commit as readCommit } from "@carry/git/history";
+import { hasCommit } from "@carry/git/history";
 import { fetchRef } from "@carry/git/refs";
-import { isNotFoundGitError } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
 
-import { credentialOption, Credentials } from "../credentials";
-import { reviewRef } from "../promote/promote";
 import { fail } from "./support";
 
 export interface ProposalRequest {
@@ -33,11 +32,7 @@ export const ensureProposal = ({
   repository,
 }: ProposalRequest) =>
   Effect.gen(function* () {
-    const present = yield* readCommit(repository, proposal).pipe(
-      Effect.as(true),
-      Effect.catchIf(isNotFoundGitError, () => Effect.succeed(false)),
-    );
-    if (present) return;
+    if (yield* hasCommit(repository, proposal)) return;
     const fetched = yield* fetchRef(repository, {
       ...credentialOption(yield* Credentials),
       into: `refs/carry/authoring/review/${patch.id}`,

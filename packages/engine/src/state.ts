@@ -4,22 +4,27 @@
  * first ran under; and only the newest runs keep their refs, worktrees, and
  * files.
  */
+import path from "node:path";
+
 import { Effect, FileSystem, Option, Result, Schema } from "effect";
 
 import { RunId } from "@carry/domain/identifiers";
 import type { ConfigDigest } from "@carry/domain/identifiers";
+import { removeWorktree, worktreeNames } from "@carry/git/linked";
 import { deleteRef, listRefs } from "@carry/git/refs";
 import { open } from "@carry/git/repository";
-import { removeWorktree, worktreeNames } from "@carry/git/worktree";
 
 import { StateConflict } from "./errors";
 import {
   journalDirectory,
   journalPath,
+  journalsRoot,
   prunedPath,
+  prunedRoot,
   runDirectory,
   runMarkerPath,
   runsDirectory,
+  workspacePath,
   worktreesDirectory,
   worktreesRoot,
   writeFileAtomic,
@@ -29,8 +34,7 @@ import {
   formatRunMarker,
   parseRunMarker,
 } from "./journal-policy";
-import { worktreeName } from "./names";
-import { runRefPrefix } from "./run";
+import { runRefPrefix, worktreeName } from "./names";
 
 export { withStateLock } from "./state-lock";
 
@@ -62,10 +66,12 @@ const checkDirectory = (directory: string) =>
 const checkRoots = (state: string) =>
   Effect.all(
     [
+      checkDirectory(journalsRoot(state)),
+      checkDirectory(prunedRoot(state)),
       checkDirectory(runsDirectory(state)),
       checkDirectory(worktreesRoot(state)),
     ],
-    { concurrency: 2 },
+    { concurrency: fsConcurrency, discard: true },
   );
 
 /** Only absence permits a new claim. Only a valid claim permits pruning. */
@@ -97,7 +103,13 @@ const inspectRun = (state: string, name: RunId) =>
 export const claimRun = (state: string, run: RunId, config: ConfigDigest) =>
   Effect.gen(function* () {
     yield* checkRoots(state);
-    yield* checkDirectory(worktreesDirectory(state, run));
+    yield* Effect.all(
+      [
+        checkDirectory(worktreesDirectory(state, run)),
+        checkDirectory(journalDirectory(state, run)),
+      ],
+      { concurrency: 2, discard: true },
+    );
     const fsService = yield* FileSystem.FileSystem;
     const file = runMarkerPath(state, run);
     const recorded = yield* inspectRun(state, run);
@@ -190,9 +202,12 @@ export const pruneRuns = (repository: string, state: string, keep: number) =>
           );
           yield* Effect.forEach(
             purposes
-              .map((purpose) => worktreeName(run, purpose))
-              .filter((name) => worktrees.has(name)),
-            (name) => removeWorktree(opened, name),
+              .map((purpose) => ({
+                directory: workspacePath(state, run, purpose),
+                name: worktreeName(run, purpose),
+              }))
+              .filter(({ name }) => worktrees.has(name)),
+            (tree) => removeWorktree(opened, tree.name, tree.directory),
             { concurrency: 1, discard: true },
           );
           yield* Effect.all(
@@ -207,7 +222,7 @@ export const pruneRuns = (repository: string, state: string, keep: number) =>
             .pipe(Effect.mapError(stateFailure(`cannot list run ${run}`)));
           yield* Effect.forEach(
             entries
-              .map((entry) => `${reports}/${entry}`)
+              .map((entry) => path.join(reports, entry))
               .filter((file) => file !== marker),
             remove,
             { concurrency: fsConcurrency, discard: true },

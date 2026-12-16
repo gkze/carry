@@ -11,10 +11,10 @@
 
 import type { Context, ESTree, Variable } from "@oxlint/plugins";
 
-import { getGlobalMutation } from "./global-methods";
-import { resolveIdentifierVariable } from "./scope-resolution";
-import type { ReferenceIdentifier } from "./scope-resolution";
-import { isTransparentExpression } from "./transparent-expression";
+import { getGlobalMutation } from "#src/rules/global-methods";
+import { resolveIdentifierVariable } from "#src/rules/scope-resolution";
+import type { ReferenceIdentifier } from "#src/rules/scope-resolution";
+import { isTransparentExpression } from "#src/rules/transparent-expression";
 
 const lastItemIndex = -1;
 

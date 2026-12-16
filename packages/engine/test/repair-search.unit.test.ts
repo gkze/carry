@@ -6,12 +6,12 @@ import { test } from "node:test";
 
 import { Effect, Exit } from "effect";
 
-import { searchText } from "../src/repair/search/search";
+import { searchText } from "#src/repair/search/search";
 import type {
   SearchEntry,
   SearchLimits,
   SearchTree,
-} from "../src/repair/search/types";
+} from "#src/repair/search/types";
 
 const encoder = new TextEncoder();
 

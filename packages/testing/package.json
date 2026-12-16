@@ -4,7 +4,15 @@
   "private": true,
   "description": "Builds real Git repository fixtures for Carry's tests.",
   "type": "module",
+  "imports": {
+    "#src/*": "./src/*.ts"
+  },
   "exports": {
-    "./fixture": "./src/fixture.ts"
+    "./fixture": "./src/fixture.ts",
+    "./imports": "./src/imports.ts"
+  },
+  "devDependencies": {
+    "@babel/parser": "catalog:",
+    "@babel/types": "catalog:"
   }
 }

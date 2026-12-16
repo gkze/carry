@@ -5,7 +5,7 @@
  */
 import type { CreateRule, ESTree, SourceCode } from "@oxlint/plugins";
 
-import { getLineWidth, lineWidthSchema } from "./line-width";
+import { getLineWidth, lineWidthSchema } from "#src/rules/line-width";
 
 const indentText = "  ";
 const compactMessageId = "compact";

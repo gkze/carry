@@ -12,7 +12,12 @@ import { createHash } from "node:crypto";
 
 import { Effect, Schema, SchemaGetter } from "effect";
 
-import { BranchName, ConfigDigest, PatchId } from "./identifiers";
+import {
+  BranchName,
+  ConfigDigest,
+  distinctForkRefs,
+  PatchId,
+} from "./identifiers";
 
 const none = <A>() => Effect.succeed<readonly A[]>([]);
 const no = Effect.succeed(false);
@@ -189,8 +194,11 @@ export const Retention = Schema.Struct({
 export type Retention = typeof Retention.Type;
 
 /** Spell out `.git` case variants because JSON Schema has no regex flags. */
-const stripPathPattern =
-  /^(?!\/)(?!.*(?:^|\/)(?:\.\.|\.[gG][iI][tT])(?:\/|$)).+$/u;
+const stripPathPattern = new RegExp(
+  String.raw`^(?!\/|[a-zA-Z]:)(?!.*(?:^|\/)(?:\.{1,2}|\.[gG][iI][tT])` +
+    String.raw`(?:\/|$))[^\\\0\r\n]+$`,
+  "u",
+);
 
 export const StripPath = Schema.NonEmptyString.check(
   Schema.isPattern(stripPathPattern),
@@ -238,8 +246,10 @@ export const CarryConfig = Schema.Struct({
     Schema.withDecodingDefaultKey(none<Command>()),
   ),
   version: Schema.Literal(1),
-});
+}).check(distinctForkRefs);
 export type CarryConfig = typeof CarryConfig.Type;
+/** Authored configuration before defaults, brands and model parsing. */
+export type CarryConfigInput = typeof CarryConfig.Encoded;
 
 /**
  * Decode a configuration document. Unknown keys are rejected so a misspelled
@@ -250,32 +260,25 @@ export const decodeConfig = Schema.decodeUnknownEffect(
   { onExcessProperty: "error" },
 );
 
-const compareKeys = (
-  [left]: readonly [string, unknown],
-  [right]: readonly [string, unknown],
-) => {
-  if (left < right) return -1;
-  return left > right ? 1 : 0;
-};
-
 const canonicalize = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map((entry) => canonicalize(entry));
   if (typeof value === "object" && value !== null)
     return Object.fromEntries(
       Object.entries(value)
         .filter(([, entry]) => entry !== undefined)
-        .toSorted(compareKeys)
+        .toSorted(([left], [right]) => {
+          if (left < right) return -1;
+          return left > right ? 1 : 0;
+        })
         .map(([key, entry]) => [key, canonicalize(entry)]),
     );
   return value;
 };
 
 /**
- * A digest of the policy in a decoded configuration. A run is keyed by it as
- * well as its identity, and a manifest records it, so a stack computed under
- * one policy can neither resume nor be promoted under another. Descriptions and
- * retention are left out: they explain or tidy, and do not change what a stack
- * contains.
+ * Bind a run and its manifest to one policy for resumption and promotion.
+ * Descriptions and retention do not change the stack and stay out of the
+ * digest.
  */
 export const configDigest = (config: CarryConfig) => {
   const { retention: _retention, ...policy } = config;

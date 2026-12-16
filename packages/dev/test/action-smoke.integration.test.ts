@@ -6,14 +6,10 @@ import path from "node:path";
 import { test } from "node:test";
 
 import * as BunServices from "@effect/platform-bun/BunServices";
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Exit } from "effect";
 
-import { setupActionSmoke, verifyActionSmoke } from "../src/action-smoke";
-
-const SmokeConfig = Schema.Struct({
-  fork: Schema.Struct({ branch: Schema.String }),
-  patches: Schema.Array(Schema.Struct({ id: Schema.String })),
-});
+import { setupActionSmoke, verifyActionSmoke } from "@carry/dev/action-smoke";
+import { decodeConfig } from "@carry/domain/config";
 
 await test("setupActionSmoke builds fixture repos and verifyActionSmoke checks outcomes", async () => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), "carry-smoke-test-"));
@@ -25,7 +21,7 @@ await test("setupActionSmoke builds fixture repos and verifyActionSmoke checks o
       path.join(fixture.fork, ".carry/config.json"),
       "utf8",
     );
-    const config = Schema.decodeUnknownSync(SmokeConfig)(JSON.parse(configRaw));
+    const config = Effect.runSync(decodeConfig(configRaw));
     assert.equal(config.fork.branch, "carry/published");
     assert.equal(config.patches[0]?.id, "greeting");
 

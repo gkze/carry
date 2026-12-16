@@ -279,7 +279,7 @@ per-patch token and cost counters.
 | Patch representation   | One branch per patch, one own commit, `Patch-Id` trailer, with a registry in config  | A linear commit range on the published branch                 | Per-patch identity, dependencies, and hold/drop policy need a stable unit. A range has no identity beyond commit messages.                                                                                                                                                                                                                                                                     |
 | Branch layout          | Control on `main`, published branch rebuilt each run                                 | Controls carried as commits on the published branch           | Removes control-commit carry and its conflict class. A failed run never strands the published branch.                                                                                                                                                                                                                                                                                          |
 | Orchestration          | Effect workflow journaled in SQLite, one process                                     | Coordinator dispatching per-patch GitHub workflows            | Durable resume and step identity without tying the engine to one forge. Parallel executors can be added behind the same activities.                                                                                                                                                                                                                                                            |
-| Git access             | libgit2 through es-git 0.7.0                                                         | `@napi-rs/simple-git`; the `git` CLI                          | es-git exposes cherry-pick, merge, revwalk, worktrees, fetch, and push. simple-git has no cherry-pick or merge. The CLI was ruled out. es-git's gaps are worked around inside `@carry/git`, listed below.                                                                                                                                                                                      |
+| Git access             | libgit2 through es-git 0.7.0                                                         | `@napi-rs/simple-git`; the `git` CLI                          | es-git exposes cherry-pick, merge, revwalk, worktrees, fetch, and push. simple-git has no cherry-pick or merge. The CLI was ruled out. Carry extends the binding at build time and isolates remaining workarounds inside `@carry/git`.                                                                                                                                                         |
 | Atomic promotion       | GitHub `updateRefs` with `beforeOid` leases                                          | libgit2 push with a negotiation-callback lease                | Probed: an exception in `pushNegotiation` does not abort the push, so libgit2 cannot enforce a lease or atomicity.                                                                                                                                                                                                                                                                             |
 | Trailer handling       | A strict subset in TypeScript: the final paragraph, every line `Token: value`        | Git's full trailer rules                                      | The bindings expose no trailer parser. Carry writes only the strict form, so reading it back is exact.                                                                                                                                                                                                                                                                                         |
 | Patch diffs for repair | jsdiff from both sides of each changed file                                          | `Diff.print`                                                  | es-git prints diffs without line origins (`+`, `-`, ` `), which makes them ambiguous.                                                                                                                                                                                                                                                                                                          |
@@ -288,29 +288,41 @@ per-patch token and cost counters.
 | Repair harness         | A `RepairAgent` port with Effect AI and Pi 1.5.2 (`pi-agent-core`, `pi-ai`) adapters | Pi's `pi-coding-agent` tools and compaction; Claude Agent SDK | Pi's loop runs one turn from a supplied transcript and stops on `finishTurn`, so it fits one turn per activity with no second journal. `pi-coding-agent` exposes only its whole package (TUI, MCP, native image code), its tools are not confined to the worktree, and its search tools download `rg` and `fd` at run time. The Claude Agent SDK keeps its own sessions and runs a subprocess. |
 | Library declarations   | `skipLibCheck: true` in the root `tsconfig.json`                                     | Fully checked `.d.ts`                                         | effect 4.1.3 references `globalThis.Transferable`, which no lib can expose. Carry's sources stay fully checked.                                                                                                                                                                                                                                                                                |
 
-## es-git workarounds
+## es-git binding
 
-Each workaround lives in one function in `@carry/git`:
+[`@gkze/carry-es-git`](../packages/es-git) applies a versioned patch series to
+pinned upstream sources. The same native module owns repository handles,
+objects, and operations. Patching the published JavaScript alone cannot recover
+metadata discarded by the Rust binding.
 
-- **Arbitrary refs:** the bindings create only branches and tags, so
-  [`setRef`](../packages/git/src/refs.ts) creates a scratch tag and renames it.
+- [Failures](../packages/git/src/failure.ts) carry libgit2 class and code as
+  names and integers for both synchronous throws and rejected promises. Carry
+  decodes these properties directly. HTTP status and unsupported URL protocol
+  details still require the diagnostic within their respective error classes.
+- [History](../packages/git/src/history.ts) reads parent counts and IDs from
+  commit headers. Graph queries validate both commits before testing ancestry,
+  including equality. Unrelated commits return false. Missing objects fail.
+  Proposal lookup permits fetching an absent object and rejects wrong types.
+- [Remotes](../packages/git/src/repository.ts) use configured names or native
+  anonymous remotes for paths and URLs, avoiding config writes and cleanup.
+
+- [References](../packages/git/src/refs.ts) use native direct updates and
+  iteration over the common ref store, including linked checkouts. Only a
+  structured missing ref is treated as absent.
+- [Linked worktrees](../packages/git/src/linked.ts) check registration paths
+  before reuse and removal. File operations and repair tools share
+  [path confinement](../packages/git/src/confine.ts).
+
+The remaining workarounds live in `@carry/git`:
+
 - **Remote listing:** there is no `ls-remote`, so `fetchRef` clears its target
   ref, fetches, and treats a still-absent ref as a missing remote ref. Listing a
   prefix (backups, staging refs) fetches a refspec pattern into a scratch
   namespace instead.
-- **Anonymous remotes:** URLs get a scratch `carry-<digest>` remote that is
-  removed from the configuration afterwards.
 - **In-memory merges:** a merge index cannot be written as a tree, so replay
   uses linked worktrees. A worktree is created on a branch Carry creates first
   (`refName` must be the full `refs/heads/…` name, or creation fails while HEAD
   is unborn), and removed with `prune`.
-- **Parents:** there is no parent accessor, so `singleParent` checks `^1` and
-  `^2` in O(1) to distinguish roots, single parents, and merges.
-- **Structured errors:** the bindings flatten every `git2::Error` into a plain
-  `GenericFailure` `Error` message, so
-  [`repository.ts`](../packages/git/src/repository.ts) decodes `git2-rs`'s
-  `; class=...; code=...` suffix with Effect Schema onto `GitError.gitClass` and
-  `GitError.gitCode`.
 - **Signatures:** the bindings return times without time zone offsets, so
   replayed author dates keep their instant but are written in UTC.
 

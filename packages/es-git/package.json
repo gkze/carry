@@ -1,0 +1,11 @@
+{
+  "name": "@gkze/carry-es-git",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "main": "index.cjs",
+  "types": "index.d.ts",
+  "scripts": {
+    "postinstall": "bash build.sh"
+  }
+}

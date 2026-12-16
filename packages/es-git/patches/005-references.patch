@@ -1,0 +1,53 @@
+--- a/src/reference.rs
++++ b/src/reference.rs
+@@ -460,6 +460,29 @@
+ #[napi]
+ impl Repository {
+   #[napi]
++  pub fn set_direct_ref(&self, name: String, oid: String) -> crate::Result<()> {
++    let id = git2::Oid::from_str(&oid)?;
++    self.inner.find_commit(id)?;
++    self.inner.reference(&name, id, true, "carry: update local ref")?;
++    Ok(())
++  }
++
++  #[napi]
++  pub fn direct_refs(&self, prefix: String) -> crate::Result<Vec<DirectRef>> {
++    let mut entries = Vec::new();
++    for item in self.inner.references()? {
++      let reference = item?;
++      if !reference.name_bytes().starts_with(prefix.as_bytes()) {
++        continue;
++      }
++      let name = std::str::from_utf8(reference.name_bytes())?.to_owned();
++      let id = reference.target().ok_or_else(|| git2::Error::from_str("expected a direct ref"))?;
++      entries.push(DirectRef { name, oid: id.to_string() });
++    }
++    Ok(entries)
++  }
++
++  #[napi]
+   /// Lookup a reference to one of the objects in a repository.
+   ///
+   /// @category Repository/Methods
+@@ -533,3 +556,9 @@
+     Ok(Reference { inner })
+   }
+ }
++
++#[napi(object)]
++pub struct DirectRef {
++  pub name: String,
++  pub oid: String,
++}
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -2787,6 +2787,8 @@
+  * This class corresponds to a git repository in libgit2.
+  */
+ export declare class Repository {
++  setDirectRef(name: string, oid: string): void
++  directRefs(prefix: string): Array<{ name: string, oid: string }>
+   remoteAnonymous(url: string): Remote
+   hasCommit(oid: string): boolean
+   graphDescendantOf(commit: string, ancestor: string): boolean

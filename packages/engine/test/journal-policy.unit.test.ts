@@ -3,13 +3,12 @@ import { test } from "node:test";
 
 import { Result } from "effect";
 
-import { ConfigDigest } from "@carry/domain/identifiers";
-
 import {
   evaluateClaim,
   formatRunMarker,
   parseRunMarker,
-} from "../src/journal-policy";
+} from "#src/journal-policy";
+import { ConfigDigest } from "@carry/domain/identifiers";
 
 const digestA = ConfigDigest.make("a".repeat(64));
 const digestB = ConfigDigest.make("b".repeat(64));

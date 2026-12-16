@@ -1,0 +1,98 @@
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -15,7 +15,17 @@
+ impl From<Error> for napi::Error {
+   fn from(value: Error) -> Self {
+     match value {
+-      Error::Git2(e) => napi::Error::new(napi::Status::GenericFailure, format!("libgit2 error: {e}")),
++      Error::Git2(e) => {
++        use napi::bindgen_prelude::Either::{A, B};
++        let mut error = napi::Error::new(napi::Status::GenericFailure, e.message());
++        error.properties = vec![
++          (c"gitClass", A(format!("{:?}", e.class()))),
++          (c"gitCode", A(format!("{:?}", e.code()))),
++          (c"rawClass", B(e.raw_class() as i32)),
++          (c"rawCode", B(e.raw_code() as i32)),
++        ];
++        error
++      }
+       Error::Napi(e) => e,
+       Error::Utf8Error(e) => napi::Error::new(napi::Status::GenericFailure, format!("utf8 error: {e}")),
+       Error::InvalidTime => napi::Error::new(napi::Status::GenericFailure, format!("{value}")),
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -9375,3 +9375,74 @@
+  * @returns Zero Oid string.
+  */
+ export declare function zeroOid(): string
++export type ErrorCode =
++  | "GenericError"
++  | "NotFound"
++  | "Exists"
++  | "Ambiguous"
++  | "BufSize"
++  | "User"
++  | "BareRepo"
++  | "UnbornBranch"
++  | "Unmerged"
++  | "NotFastForward"
++  | "InvalidSpec"
++  | "Conflict"
++  | "Locked"
++  | "Modified"
++  | "Auth"
++  | "Certificate"
++  | "Applied"
++  | "Peel"
++  | "Eof"
++  | "Invalid"
++  | "Uncommitted"
++  | "Directory"
++  | "MergeConflict"
++  | "HashsumMismatch"
++  | "IndexDirty"
++  | "ApplyFail"
++  | "Owner"
++  | "Timeout"
++export type ErrorClass =
++  | "None"
++  | "NoMemory"
++  | "Os"
++  | "Invalid"
++  | "Reference"
++  | "Zlib"
++  | "Repository"
++  | "Config"
++  | "Regex"
++  | "Odb"
++  | "Index"
++  | "Object"
++  | "Net"
++  | "Tag"
++  | "Tree"
++  | "Indexer"
++  | "Ssl"
++  | "Submodule"
++  | "Thread"
++  | "Stash"
++  | "Checkout"
++  | "FetchHead"
++  | "Merge"
++  | "Ssh"
++  | "Filter"
++  | "Revert"
++  | "Callback"
++  | "CherryPick"
++  | "Describe"
++  | "Rebase"
++  | "Filesystem"
++  | "Patch"
++  | "Worktree"
++  | "Sha1"
++  | "Http"
++export interface Libgit2Error extends Error {
++  readonly gitCode: ErrorCode
++  readonly gitClass: ErrorClass
++  readonly rawCode: number
++  readonly rawClass: number
++}

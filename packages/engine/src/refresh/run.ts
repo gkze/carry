@@ -5,15 +5,16 @@
  */
 import { Deferred, Effect, Layer } from "effect";
 
-import { anonymous } from "../credentials";
-import type { Credentials } from "../credentials";
-import { asGitFailure, RunInterrupted } from "../errors";
-import { manifestPath, writeManifest } from "../files";
-import { Outage } from "../outage";
-import type { RepairAgent } from "../repair/agent";
-import type { RefreshPayload } from "../run";
-import { workflowRuntime } from "../runtime";
-import { transferPath, writeTransfer } from "../transfer";
+import { anonymous } from "#src/credentials";
+import type { Credentials } from "#src/credentials";
+import { asGitFailure, RunInterrupted } from "#src/errors";
+import { manifestPath, writeManifest } from "#src/files";
+import { Outage } from "#src/outage";
+import type { RepairAgent } from "#src/repair/agent";
+import type { RefreshPayload } from "#src/run";
+import { workflowRuntime } from "#src/runtime";
+import { transferPath, writeTransfer } from "#src/transfer";
+
 import { Refresh, RefreshLive } from "./refresh";
 
 export interface RefreshOptions<E = never> extends Pick<

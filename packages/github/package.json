@@ -5,7 +5,8 @@
   "description": "Moves a fork's refs atomically through GitHub's API.",
   "type": "module",
   "imports": {
-    "#operations": "./graphql/operations.graphql.ts"
+    "#operations": "./graphql/operations.graphql.ts",
+    "#src/linked-issues": "./src/linked-issues.ts"
   },
   "exports": {
     "./discussions": "./src/discussions.ts",

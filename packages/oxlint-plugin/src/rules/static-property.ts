@@ -7,7 +7,7 @@
 
 import type { ESTree } from "@oxlint/plugins";
 
-import { isTransparentExpression } from "./transparent-expression";
+import { isTransparentExpression } from "#src/rules/transparent-expression";
 
 export type StaticPropertyKey = string;
 export type StaticPropertyPath = readonly StaticPropertyKey[];

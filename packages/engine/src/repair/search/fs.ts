@@ -1,6 +1,6 @@
 /*
  * Filesystem adapter for `search.ts`. Every scope passes through
- * `../confine.ts`, recursive traversal never follows symlinked directories
+ * `@carry/git/confine`, recursive traversal never follows symlinked directories
  * or enters `.git`, and every file read is bounded and refuses unexpected
  * symlinks with `O_NOFOLLOW`. No subprocesses are spawned.
  */
@@ -17,7 +17,8 @@ import {
   isInsideWorktree,
   problem,
   resolveRoot,
-} from "../confine";
+} from "@carry/git/confine";
+
 import { searchText } from "./search";
 import type { SearchEntry, SearchLimits, SearchTree } from "./types";
 

@@ -5,6 +5,9 @@
  */
 import { Effect, Result } from "effect";
 
+import { credentialOption, Credentials } from "#src/credentials";
+import { InvalidManifest } from "#src/errors";
+import { readTransfer } from "#src/transfer";
 import { configDigest } from "@carry/domain/config";
 import type { CarryConfig } from "@carry/domain/config";
 import { branchRef } from "@carry/domain/identifiers";
@@ -15,10 +18,6 @@ import type { StackManifest } from "@carry/domain/settlement";
 import { fetchRef, fetchRefs } from "@carry/git/refs";
 import { open } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
-
-import { credentialOption, Credentials } from "../credentials";
-import { InvalidManifest } from "../errors";
-import { readTransfer } from "../transfer";
 
 export interface PromoteInput {
   readonly config: CarryConfig;

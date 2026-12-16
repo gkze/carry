@@ -12,36 +12,36 @@ import {
   createBindingStabilityInspector,
   createCapabilityStabilityInspector,
   createProjectionStabilityInspector,
-} from "./binding-stability";
+} from "#src/rules/binding-stability";
 import {
   getExecutionOrder,
   globalUrlOriginIsTrusted,
   isGlobalUrlAssignmentTarget,
   isGlobalUrlMutationCall,
-} from "./global-url";
-import type { ExecutionOrder, GlobalUrlOrigin } from "./global-url";
+} from "#src/rules/global-url";
+import type { ExecutionOrder, GlobalUrlOrigin } from "#src/rules/global-url";
 import {
   createImportMetaMatcher,
   createStaticPathResolver,
-} from "./projection";
-import { createTraversalLocator } from "./repository-boundary";
-import type { TraversalLocation } from "./repository-boundary";
+} from "#src/rules/projection";
+import { createTraversalLocator } from "#src/rules/repository-boundary";
+import type { TraversalLocation } from "#src/rules/repository-boundary";
 import {
   createCallArgumentSafety,
   getBindingCapability,
   getPathNamespaceFlavor,
   getUrlConstructor,
   receiverCallIsKnownSafe,
-} from "./root-traversal-capabilities";
-import type { BindingState } from "./root-traversal-capabilities";
+} from "#src/rules/root-traversal-capabilities";
+import type { BindingState } from "#src/rules/root-traversal-capabilities";
 import {
   getPathMethodName,
   getStaticArgumentSuffix,
   isHardcodedRootTraversal,
-} from "./root-traversal-static";
-import type { PathOperation } from "./root-traversal-static";
-import { getStaticPropertyKey } from "./static-property";
-import { unwrapTransparentExpression } from "./transparent-expression";
+} from "#src/rules/root-traversal-static";
+import type { PathOperation } from "#src/rules/root-traversal-static";
+import { getStaticPropertyKey } from "#src/rules/static-property";
+import { unwrapTransparentExpression } from "#src/rules/transparent-expression";
 
 const forbiddenMessageId = "forbidden";
 const messages = {

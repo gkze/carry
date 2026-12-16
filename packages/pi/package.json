@@ -4,6 +4,9 @@
   "private": true,
   "description": "Runs Carry's repair turns on the Pi agent runtime.",
   "type": "module",
+  "imports": {
+    "#src/transcript": "./src/transcript.ts"
+  },
   "exports": {
     "./agent": "./src/agent.ts"
   },

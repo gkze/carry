@@ -10,14 +10,14 @@
  */
 import { Effect } from "effect";
 
+import { credentialOption, Credentials } from "#src/credentials";
+import { lineage } from "#src/lineage";
+import type { Capture, RefreshPayload } from "#src/run";
 import { configDigest } from "@carry/domain/config";
 import type { Plan } from "@carry/domain/plan";
 import { commit } from "@carry/git/history";
 import { open } from "@carry/git/repository";
 
-import { credentialOption, Credentials } from "../credentials";
-import { lineage } from "../lineage";
-import type { Capture, RefreshPayload } from "../run";
 import { fetchForkRefs, fetchUpstream } from "./fetch";
 import { checkPatch } from "./patch";
 

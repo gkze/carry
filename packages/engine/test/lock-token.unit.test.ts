@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { Schema } from "effect";
 
-import { LockToken } from "../src/lock-token";
+import { LockToken } from "#src/lock-token";
 
 await test("lock tokens round-trip a positive PID and unique owner", () => {
   const owner = "b36f70a9-aed6-4134-b611-aa868da3dab3";

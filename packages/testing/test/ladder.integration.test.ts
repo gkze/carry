@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { unitFilesFor } from "../../../test-policy.config";
+import { unitFilesFor } from "@carry/root/test-policy";
 
 const inspect = async (sources: Readonly<Record<string, string>>) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "carry ladder "));
@@ -33,10 +33,11 @@ await test("unclassified tests and unexplained boundary tests fail lint", async 
 
 await test("unit rules reach local imports but ignore type-only edges", async () => {
   const files = await inspect({
+    "package.json": '{"imports":{"#src/*":"./src/*.ts"}}',
     "src/value.ts":
       'import type {Stats} from "node:fs"; export type Value = Stats;',
     "test/foo.unit.test.ts": 'import "./helper";',
-    "test/helper.ts": 'export * from "../src/value";',
+    "test/helper.ts": 'export * from "#src/value";',
   });
   assert.deepEqual(files.toSorted(), [
     "packages/engine/src/value.ts",
@@ -68,5 +69,50 @@ await test("integration helpers cannot start a workflow", async () => {
   assert.deepEqual(
     await inspect({ ...fixture, "test/foo.e2e.test.ts": body }),
     [],
+  );
+});
+
+await test("resolves workspace exports and commented tsconfig paths", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "carry ladder "));
+  try {
+    const files: Readonly<Record<string, string>> = {
+      "oxfmt.config.ts":
+        'import { defineConfig } from "oxfmt";\n' +
+        "export default defineConfig({});\n",
+      "packages/domain/package.json":
+        '{"name":"@carry/domain","exports":{"./plan":"./src/plan.ts"}}',
+      "packages/domain/src/plan.ts": "export const plan = 1;\n",
+      "packages/engine/test/foo.unit.test.ts":
+        'import "@carry/domain/plan";\nimport "@carry/root/oxfmt";\n',
+      "tsconfig.json":
+        "{\n  /* JSONC comment */\n" +
+        '  "compilerOptions": ' +
+        '{ "paths": { "@carry/root/*": ["./*.config.ts"] } }\n}\n',
+    };
+    for (const [file, source] of Object.entries(files)) {
+      const target = path.join(root, file);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, source);
+    }
+    assert.deepEqual(unitFilesFor(root).toSorted(), [
+      "oxfmt.config.ts",
+      "packages/domain/src/plan.ts",
+      "packages/engine/test/foo.unit.test.ts",
+    ]);
+  } finally {
+    await fs.rm(root, { force: true, recursive: true });
+  }
+});
+
+await test("unit code rejects dynamic imports but accepts examples in strings", async () => {
+  const unit = "test/foo.unit.test.ts";
+  for (const source of [
+    'void import /* comment */ ("node:fs");',
+    "const load = (file: string) => import(file);",
+  ])
+    await assert.rejects(inspect({ [unit]: source }), /Use static imports/u);
+  assert.deepEqual(
+    await inspect({ [unit]: 'const example = "import(module)";' }),
+    ["packages/engine/test/foo.unit.test.ts"],
   );
 });

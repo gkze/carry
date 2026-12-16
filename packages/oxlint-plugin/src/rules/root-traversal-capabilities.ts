@@ -15,19 +15,25 @@ import type {
   IsStableCapability,
   StableCallArgument,
   StableMemberReceiverCall,
-} from "./binding-stability";
-import { getExactBindingPropertyPath } from "./exact-bindings";
-import { getGlobalName } from "./global-methods";
-import { getGlobalUrlOrigin } from "./global-url";
-import type { GlobalUrlOrigin } from "./global-url";
+} from "#src/rules/binding-stability";
+import { getExactBindingPropertyPath } from "#src/rules/exact-bindings";
+import { getGlobalName } from "#src/rules/global-methods";
+import { getGlobalUrlOrigin } from "#src/rules/global-url";
+import type { GlobalUrlOrigin } from "#src/rules/global-url";
 import {
   getPathModuleFlavor,
   getPathMethodName,
-} from "./root-traversal-static";
-import type { PathFlavor, PathOperation } from "./root-traversal-static";
-import { resolveIdentifierVariable } from "./scope-resolution";
-import { getStaticPropertyKey, getStaticValue } from "./static-property";
-import { unwrapTransparentExpression } from "./transparent-expression";
+} from "#src/rules/root-traversal-static";
+import type {
+  PathFlavor,
+  PathOperation,
+} from "#src/rules/root-traversal-static";
+import { resolveIdentifierVariable } from "#src/rules/scope-resolution";
+import {
+  getStaticPropertyKey,
+  getStaticValue,
+} from "#src/rules/static-property";
+import { unwrapTransparentExpression } from "#src/rules/transparent-expression";
 
 const urlModuleSpecifiers: ReadonlySet<string> = new Set(["node:url", "url"]);
 const stableNamespaceReceiverNames: ReadonlySet<string> = new Set([

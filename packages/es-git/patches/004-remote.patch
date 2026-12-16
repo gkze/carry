@@ -1,0 +1,27 @@
+--- a/src/remote.rs
++++ b/src/remote.rs
+@@ -944,6 +944,14 @@
+ 
+ #[napi]
+ impl Repository {
++  #[napi]
++  pub fn remote_anonymous(&self, this: Reference<Repository>, env: Env, url: String) -> crate::Result<Remote> {
++    let inner = this.share_with(env, move |repo| {
++      repo.inner.remote_anonymous(&url).map_err(crate::Error::from).map_err(Into::into)
++    })?;
++    Ok(Remote { inner })
++  }
++
+   #[napi]
+   /// List all remotes for a given repository
+   ///
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -2787,6 +2787,7 @@
+  * This class corresponds to a git repository in libgit2.
+  */
+ export declare class Repository {
++  remoteAnonymous(url: string): Remote
+   hasCommit(oid: string): boolean
+   graphDescendantOf(commit: string, ancestor: string): boolean
+   /**

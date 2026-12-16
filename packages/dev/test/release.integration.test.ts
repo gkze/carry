@@ -4,8 +4,8 @@ import { test } from "node:test";
 
 import { Effect, Redacted } from "effect";
 
-import { createGitHubRelease, updateMajorTag } from "../src/release";
-import type { RestRequest, RestResponse, SendRest } from "../src/release";
+import { createGitHubRelease, updateMajorTag } from "@carry/dev/release";
+import type { RestRequest, RestResponse, SendRest } from "@carry/dev/release";
 
 interface Call {
   readonly body: string | undefined;

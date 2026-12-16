@@ -7,12 +7,21 @@
 
 import type { Context, ESTree, Variable } from "@oxlint/plugins";
 
-import type { IsStableBinding, IsStableProjection } from "./binding-stability";
-import { getExactConstBinding } from "./exact-bindings";
-import { resolveIdentifierVariable } from "./scope-resolution";
-import { getStaticPropertyKey, getStaticValue } from "./static-property";
-import type { StaticPropertyPath, StaticValue } from "./static-property";
-import { unwrapTransparentExpression } from "./transparent-expression";
+import type {
+  IsStableBinding,
+  IsStableProjection,
+} from "#src/rules/binding-stability";
+import { getExactConstBinding } from "#src/rules/exact-bindings";
+import { resolveIdentifierVariable } from "#src/rules/scope-resolution";
+import {
+  getStaticPropertyKey,
+  getStaticValue,
+} from "#src/rules/static-property";
+import type {
+  StaticPropertyPath,
+  StaticValue,
+} from "#src/rules/static-property";
+import { unwrapTransparentExpression } from "#src/rules/transparent-expression";
 
 export interface ProjectionStability {
   readonly context: Context;

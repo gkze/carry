@@ -34,10 +34,7 @@ export const selectTransaction = (selection: Selection) =>
       selection.serverUrl,
     ).pipe(
       Effect.mapError(
-        () =>
-          new PromotionRejected({
-            reason: `invalid GitHub server URL: ${selection.serverUrl}`,
-          }),
+        () => new PromotionRejected({ reason: "invalid GitHub server URL" }),
       ),
     );
     const { hostname } = server;
@@ -45,7 +42,7 @@ export const selectTransaction = (selection: Selection) =>
       Effect.flatMap((repository) => remoteUrl(repository, selection.remote)),
       asGitFailure,
     );
-    const target = parseRemote(url, hostname);
+    const target = parseRemote(url, server);
     const { token } = selection;
     if (
       selection.requireAtomic === true &&
@@ -54,7 +51,7 @@ export const selectTransaction = (selection: Selection) =>
       return yield* new PromotionRejected({
         reason:
           target === undefined
-            ? `${url} is not a repository on ${hostname}, ` +
+            ? `the fork is not a repository on ${hostname}, ` +
               "so promotion cannot be atomic"
             : "promotion needs a token to be atomic",
       });

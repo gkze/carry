@@ -11,6 +11,11 @@
  */
 import { Effect } from "effect";
 
+import { patchMessage } from "#src/messages";
+import { adaptationReviewReason, inScope } from "#src/replay";
+import { committer, keep } from "#src/run";
+import type { RunContext } from "#src/run";
+import { checked } from "#src/steps";
 import type { Patch } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
 import {
@@ -21,11 +26,6 @@ import {
 import { commitTree, conflictMarkers, reset } from "@carry/git/worktree";
 import type { Worktree } from "@carry/git/worktree";
 
-import { patchMessage } from "../messages";
-import { adaptationReviewReason, inScope } from "../replay";
-import { committer, keep } from "../run";
-import type { RunContext } from "../run";
-import { checked } from "../steps";
 import type { NeedsRepair } from "./state";
 
 export type Adoption =

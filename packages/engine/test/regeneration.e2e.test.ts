@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { Exit, Schema } from "effect";
 
+import type { Regeneration } from "@carry/domain/config";
 import { Sha } from "@carry/domain/identifiers";
 import {
   advanceUpstream,
@@ -19,7 +20,7 @@ const regenerate = [
     command: ["sh", "-c", String.raw`cat a.txt b.txt | tr '\n' ' ' > lock.txt`],
     paths: ["lock.txt"],
   },
-];
+] satisfies readonly Regeneration[];
 
 const regenerated = async (repositories: Repositories) => {
   const { configure, fork, refreshed, promoteManifest } = harness(repositories);

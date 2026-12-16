@@ -6,6 +6,9 @@
  */
 import { Effect } from "effect";
 
+import { patchMessage } from "#src/messages";
+import { adaptationReviewReason, inScope } from "#src/replay";
+import { carryIdentity } from "#src/run";
 import type { Patch } from "@carry/domain/config";
 import type { PatchId, Sha } from "@carry/domain/identifiers";
 import type { Settlement } from "@carry/domain/settlement";
@@ -16,9 +19,6 @@ import {
 } from "@carry/git/history";
 import type { Identity } from "@carry/git/history";
 
-import { patchMessage } from "../messages";
-import { adaptationReviewReason, inScope } from "../replay";
-import { carryIdentity } from "../run";
 import { invalid, onDerivedBase } from "./replay";
 import type { Deriving } from "./replay";
 

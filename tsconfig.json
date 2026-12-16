@@ -8,6 +8,7 @@
      * sources stay fully checked; remove this when Effect fixes the reference.
      */
     "skipLibCheck": true,
+    "paths": { "@carry/root/*": ["./*.config.ts"] },
     "types": ["bun"]
   },
   "include": [

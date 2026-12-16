@@ -1,11 +1,11 @@
 import { Effect, Option } from "effect";
 
+import { droppableShipped } from "#src/drop-policy";
+import type { DropPolicy } from "#src/drop-policy";
 import type { Settlement } from "@carry/domain/settlement";
 import { diffPaths, parent } from "@carry/git/history";
 import type { Worktree } from "@carry/git/worktree";
 
-import { droppableShipped } from "../drop-policy";
-import type { DropPolicy } from "../drop-policy";
 import type { Built } from "./build";
 
 export interface Dropping extends DropPolicy {

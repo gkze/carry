@@ -4,6 +4,9 @@
   "private": true,
   "description": "Refreshes and promotes a fork's patch stack as durable workflows.",
   "type": "module",
+  "imports": {
+    "#src/*": "./src/*.ts"
+  },
   "exports": {
     "./discussions": "./src/discussions.ts",
     "./authoring": "./src/authoring/authoring.ts",

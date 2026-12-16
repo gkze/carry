@@ -8,7 +8,7 @@
 
 import type { Context, CreateRule, ESTree, Variable } from "@oxlint/plugins";
 
-import { unwrapTransparentExpression } from "./transparent-expression";
+import { unwrapTransparentExpression } from "#src/rules/transparent-expression";
 
 const missingTypeMessageId = "missingType";
 const unclassifiableMessageId = "unclassifiable";

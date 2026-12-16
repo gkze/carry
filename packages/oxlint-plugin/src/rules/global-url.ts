@@ -12,12 +12,15 @@ import {
   getGlobalMutation,
   isGlobalObject,
   resolveGlobalReference,
-} from "./global-methods";
-import { getStaticPropertyKey, getStaticValue } from "./static-property";
+} from "#src/rules/global-methods";
+import {
+  getStaticPropertyKey,
+  getStaticValue,
+} from "#src/rules/static-property";
 import {
   isTransparentExpression,
   unwrapTransparentExpression,
-} from "./transparent-expression";
+} from "#src/rules/transparent-expression";
 
 export type ExecutionOrder =
   | { readonly kind: "dynamic" }

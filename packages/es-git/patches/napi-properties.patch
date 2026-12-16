@@ -1,0 +1,126 @@
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -26,6 +26,8 @@
+   pub status: S,
+   pub reason: String,
+   pub cause: Option<Box<Error>>,
++  /// Owned values cross worker threads. Materialize them only on the JS thread.
++  pub properties: Vec<(&'static CStr, crate::bindgen_prelude::Either<String, i32>)>,
+   // Convert raw `JsError` into Error
+   pub(crate) maybe_raw: sys::napi_ref,
+   pub(crate) maybe_env: sys::napi_env,
+@@ -153,6 +155,7 @@
+         status: Status::GenericFailure,
+         reason: error_message,
+         cause: maybe_cause,
++        properties: Vec::new(),
+         maybe_raw: result,
+         maybe_env,
+       };
+@@ -162,6 +165,7 @@
+       status: Status::GenericFailure,
+       reason: "".to_string(),
+       cause: maybe_cause,
++      properties: Vec::new(),
+       maybe_raw: result,
+       maybe_env,
+     }
+@@ -203,6 +207,7 @@
+         status: Status::GenericFailure,
+         reason: error_message,
+         cause: maybe_cause,
++        properties: Vec::new(),
+         maybe_raw: ptr::null_mut(),
+         maybe_env: ptr::null_mut(),
+       };
+@@ -212,6 +217,7 @@
+       status: Status::GenericFailure,
+       reason: "".to_string(),
+       cause: maybe_cause,
++      properties: Vec::new(),
+       maybe_raw: ptr::null_mut(),
+       maybe_env: ptr::null_mut(),
+     }
+@@ -241,6 +247,7 @@
+       status,
+       reason: reason.to_string(),
+       cause: None,
++      properties: Vec::new(),
+       maybe_raw: ptr::null_mut(),
+       maybe_env: ptr::null_mut(),
+     }
+@@ -251,6 +258,7 @@
+       status,
+       reason: "".to_owned(),
+       cause: None,
++      properties: Vec::new(),
+       maybe_raw: ptr::null_mut(),
+       maybe_env: ptr::null_mut(),
+     }
+@@ -269,6 +277,7 @@
+       status: self.status.clone(),
+       reason: self.reason.to_string(),
+       cause: None,
++      properties: self.properties.clone(),
+       maybe_raw: self.maybe_raw,
+       maybe_env: self.maybe_env,
+     })
+@@ -281,6 +290,7 @@
+       status: Status::GenericFailure,
+       reason: reason.into(),
+       cause: None,
++      properties: Vec::new(),
+       maybe_raw: ptr::null_mut(),
+       maybe_env: ptr::null_mut(),
+     }
+@@ -293,6 +303,7 @@
+       status: Status::GenericFailure,
+       reason: format!("{error}"),
+       cause: None,
++      properties: Vec::new(),
+       maybe_raw: ptr::null_mut(),
+       maybe_env: ptr::null_mut(),
+     }
+@@ -305,6 +316,7 @@
+       status: Status::GenericFailure,
+       reason: format!("{error}"),
+       cause: None,
++      properties: Vec::new(),
+       maybe_raw: ptr::null_mut(),
+       maybe_env: ptr::null_mut(),
+     }
+@@ -459,6 +471,14 @@
+         debug_assert!(create_reason_status == sys::Status::napi_ok);
+         let create_error_status = unsafe { $kind(env, error_code, reason_string, &mut js_error) };
+         debug_assert!(create_error_status == sys::Status::napi_ok);
++        for (key, value) in self.0.properties.drain(..) {
++          let property = unsafe { ToNapiValue::to_napi_value(env, value) }
++            .expect("convert error property");
++          let status = unsafe {
++            sys::napi_set_named_property(env, js_error, key.as_ptr(), property)
++          };
++          debug_assert_eq!(status, sys::Status::napi_ok);
++        }
+         if let Some(cause_error) = self.0.cause.take() {
+           let cause = ToNapiValue::to_napi_value(env, *cause_error)
+             .expect("Convert cause Error to napi_value should never error");
+--- a/src/threadsafe_function.rs
++++ b/src/threadsafe_function.rs
+@@ -748,6 +748,7 @@
+ 
+           get_error_message_and_stack_trace(raw_env, exception).and_then(|reason| {
+             Err(Error {
++              properties: Vec::new(),
+               maybe_raw: error_reference,
+               maybe_env: raw_env,
+               // SAFETY: `raw_env` and `exception` are valid pointers obtained from
+--- a/src/bindgen_runtime/js_values/stream/read.rs
++++ b/src/bindgen_runtime/js_values/stream/read.rs
+@@ -613,6 +613,7 @@
+               status: Status::GenericFailure,
+               reason: "".to_string(),
+               cause: None,
++              properties: Vec::new(),
+               maybe_raw: error_ref,
+               maybe_env: cx.env.0,
+             });

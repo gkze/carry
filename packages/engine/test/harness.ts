@@ -6,6 +6,7 @@ import * as BunServices from "@effect/platform-bun/BunServices";
 import { Cause, Effect, Exit, Layer, Result, Schema } from "effect";
 
 import { CarryConfig } from "@carry/domain/config";
+import type { CarryConfigInput } from "@carry/domain/config";
 import { RunId } from "@carry/domain/identifiers";
 import { plan } from "@carry/domain/plan";
 import type { StackManifest } from "@carry/domain/settlement";
@@ -13,7 +14,7 @@ import { publish, refresh } from "@carry/engine/program";
 import { direct, RefTransaction } from "@carry/engine/transaction";
 import type { Repositories } from "@carry/testing/fixture";
 
-export const runId = Schema.decodeUnknownSync(RunId);
+export const runId = Schema.decodeSync(RunId);
 
 export const tags = (manifest: StackManifest) =>
   manifest.settlements.map(({ _tag, patch }) => `${patch}:${_tag}`);
@@ -32,8 +33,8 @@ const run = <A, E>(effect: Effect.Effect<A, E, BunServices.BunServices>) =>
  */
 export const harness = (repositories: Repositories) => {
   const counter = path.join(repositories.root, "stack.log");
-  const configure = (overrides: Readonly<Record<string, unknown>> = {}) =>
-    Schema.decodeUnknownSync(CarryConfig)({
+  const configure = (overrides: Partial<CarryConfigInput> = {}) =>
+    Schema.decodeSync(CarryConfig)({
       fork: { branch: "published", remote: repositories.fork },
       patches: [
         { branch: "patches/alpha", id: "alpha" },

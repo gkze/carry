@@ -1,20 +1,17 @@
 import path from "node:path";
-/*
- * Build, verify, stage, and publish the `@gkze/carry` npm package using Effect
- * filesystem and subprocess services.
- */
-import { isDeepStrictEqual } from "node:util";
 
-import { Effect, FileSystem, Redacted, Schema } from "effect";
+import { Effect, FileSystem, Redacted } from "effect";
 
 import { graphqlCheckSpec } from "./check-plan";
 import { InvalidManifest, VerifyError } from "./errors";
+import { stageNative } from "./native-npm";
 import {
   buildArgs,
   decodeManifest,
   expectedVersionBanner,
   stampManifest,
 } from "./npm-policy";
+import { unpackVerified } from "./packed";
 import { captureStep, runStep } from "./process";
 
 const packageDirectory = (root: string) => path.join(root, "packages/carry");
@@ -67,107 +64,30 @@ export const buildNpm = (
     return manifest;
   });
 
-const decodeJson = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Unknown),
-);
-
-const verifyPackedSchemas = (root: string, pkgDir: string) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const consumer = yield* fs
-        .makeTempDirectoryScoped({ prefix: "carry-npm-verify-" })
-        .pipe(
-          Effect.mapError(
-            (cause) => new VerifyError({ reason: cause.message }),
-          ),
-        );
-      const tarball = path.join(consumer, "carry.tgz");
-      const unpacked = path.join(consumer, "node_modules/@gkze/carry");
-      yield* fs
-        .makeDirectory(unpacked, { recursive: true })
-        .pipe(
-          Effect.mapError(
-            (cause) => new VerifyError({ reason: cause.message }),
-          ),
-        );
-      yield* runStep({
-        args: ["pm", "pack", "--filename", tarball],
-        cwd: pkgDir,
-        label: "npm:pack",
+const verifyCli = (root: string, pkgDir: string, version?: string) =>
+  Effect.gen(function* () {
+    const cliPath = path.join(pkgDir, "dist/cli.js");
+    yield* captureStep({
+      args: [cliPath, "--help"],
+      cwd: root,
+      label: "npm:cli-help",
+      program: "bun",
+    });
+    if (version !== undefined) {
+      const result = yield* captureStep({
+        args: [cliPath, "--version"],
+        cwd: root,
+        label: "npm:cli-version",
         program: "bun",
       });
-      yield* runStep({
-        args: ["-xzf", tarball, "--strip-components=1", "-C", unpacked],
-        cwd: consumer,
-        label: "npm:unpack",
-        program: "tar",
-      });
-      const unpackedManifestPath = path.join(unpacked, "package.json");
-      const unpackedRaw = yield* fs
-        .readFileString(unpackedManifestPath)
-        .pipe(
-          Effect.mapError(
-            (cause) => new VerifyError({ reason: cause.message }),
-          ),
-        );
-      const unpackedManifest = yield* decodeManifest(
-        unpackedManifestPath,
-        unpackedRaw,
-      );
-      const imported: unknown = yield* Effect.tryPromise({
-        catch: (cause) =>
-          new VerifyError({
-            reason: cause instanceof Error ? cause.message : String(cause),
-          }),
-        try: () => import(path.join(root, "packages/carry/src/schemas.ts")),
-      });
-      const sourceModule = yield* Schema.decodeUnknownEffect(
-        Schema.Struct({
-          schemas: Schema.Record(Schema.String, Schema.Unknown),
-        }),
-      )(imported).pipe(
-        Effect.mapError((cause) => new VerifyError({ reason: cause.message })),
-      );
-      yield* Effect.forEach(
-        Object.entries(sourceModule.schemas),
-        ([name, expected]) =>
-          Effect.gen(function* () {
-            const exportKey = `./${name}.schema.json`;
-            const target = unpackedManifest.exports[exportKey];
-            if (target === undefined)
-              return yield* new VerifyError({
-                reason: `packed package.json is missing export "${exportKey}"`,
-              });
-            const file = path.resolve(unpacked, target);
-            if (!file.startsWith(`${unpacked}${path.sep}`))
-              return yield* new VerifyError({
-                reason: `export "${exportKey}" resolves outside package root`,
-              });
-            const raw = yield* fs
-              .readFileString(file)
-              .pipe(
-                Effect.mapError(
-                  (cause) => new VerifyError({ reason: cause.message }),
-                ),
-              );
-            const published = yield* decodeJson(raw).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new VerifyError({
-                    reason: `invalid JSON in ${exportKey}: ${cause.message}`,
-                  }),
-              ),
-            );
-            if (!isDeepStrictEqual(published, expected))
-              return yield* new VerifyError({
-                reason: `published ${name}.schema.json does not match source`,
-              });
-          }),
-        { concurrency: "unbounded", discard: true },
-      );
-    }),
-  );
+      const actual = result.stdout.trim();
+      const expected = expectedVersionBanner(version);
+      if (actual !== expected)
+        return yield* new VerifyError({
+          reason: `expected "${expected}" from built CLI, got "${actual}"`,
+        });
+    }
+  });
 
 /**
  * Build `@gkze/carry`, pack and verify its published schemas, and smoke-test
@@ -183,41 +103,25 @@ export const verifyNpm = (
   Effect.gen(function* () {
     const pkgDir = packageDirectory(root);
     const manifest = yield* buildNpm(root, options);
-    yield* verifyPackedSchemas(root, pkgDir);
-    const cliPath = path.join(pkgDir, "dist/cli.js");
-    yield* captureStep({
-      args: [cliPath, "--help"],
-      cwd: root,
-      label: "npm:cli-help",
-      program: "bun",
-    });
-    if (options?.expectedVersion !== undefined) {
-      const result = yield* captureStep({
-        args: [cliPath, "--version"],
-        cwd: root,
-        label: "npm:cli-version",
-        program: "bun",
-      });
-      const actual = result.stdout.trim();
-      const expected = expectedVersionBanner(options.expectedVersion);
-      if (actual !== expected)
-        return yield* new VerifyError({
-          reason: `expected "${expected}" from built CLI, got "${actual}"`,
-        });
-    }
+    yield* Effect.scoped(unpackVerified(root, pkgDir));
+    yield* Effect.scoped(stageNative(root, manifest.version, false));
+    yield* verifyCli(root, pkgDir, options?.expectedVersion);
     return manifest;
   });
 
-/**
- * Copy `README.md` and `LICENSE`, stamp `version` in
- * `packages/carry/package.json`, and verify the built package and CLI version
- * banner.
- */
-export const stageNpm = (root: string, version: string) =>
+/** Stamp Carry and its binding together and include the release documents. */
+const stampDirectory = (root: string, pkgDir: string, version: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const pkgDir = packageDirectory(root);
-    const file = manifestFile(root);
+    const file = path.join(pkgDir, "package.json");
+    const raw = yield* fs
+      .readFileString(file)
+      .pipe(
+        Effect.mapError(
+          (cause) => new InvalidManifest({ path: file, reason: cause.message }),
+        ),
+      );
+    const stamped = yield* stampManifest(file, raw, version);
     yield* Effect.forEach(
       ["README.md", "LICENSE"] as const,
       (doc) =>
@@ -234,8 +138,7 @@ export const stageNpm = (root: string, version: string) =>
           ),
       { concurrency: "unbounded", discard: true },
     );
-    const raw = yield* readManifestRaw(root);
-    const stamped = yield* stampManifest(file, raw, version);
+
     yield* fs
       .writeFileString(file, stamped)
       .pipe(
@@ -243,6 +146,12 @@ export const stageNpm = (root: string, version: string) =>
           (cause) => new InvalidManifest({ path: file, reason: cause.message }),
         ),
       );
+  });
+
+/** Explicit staging leaves a versioned workspace for local inspection. */
+export const stageNpm = (root: string, version: string) =>
+  Effect.gen(function* () {
+    yield* stampDirectory(root, packageDirectory(root), version);
     return yield* verifyNpm(root, { expectedVersion: version });
   });
 
@@ -256,20 +165,33 @@ export const publishNpm = (
   },
 ) =>
   Effect.gen(function* () {
-    yield* stageNpm(root, options.version);
-    const pkgDir = packageDirectory(root);
-    yield* runStep({
-      args: [
-        "publish",
-        "--access",
-        "public",
-        ...(options.dryRun ? ["--dry-run"] : []),
-      ],
-      cwd: pkgDir,
-      ...(options.token === undefined
-        ? {}
-        : { env: { NPM_CONFIG_TOKEN: Redacted.value(options.token) } }),
-      label: options.dryRun ? "npm:publish-dry-run" : "npm:publish",
-      program: "bun",
-    });
-  });
+    // Pack first so Bun resolves workspace and catalog dependencies.
+    yield* buildNpm(root);
+    const pkgDir = yield* unpackVerified(root, packageDirectory(root));
+    yield* stampDirectory(root, pkgDir, options.version);
+    yield* verifyCli(root, pkgDir, options.version);
+    const native = yield* stageNative(root, options.version, !options.dryRun);
+    // Bun requires an auth value even for dry runs. Keep real tokens out.
+    const token = options.dryRun ? Redacted.make("dry-run") : options.token;
+    // Publish platforms before their loader and the loader before Carry.
+    yield* Effect.forEach(
+      [...native, pkgDir],
+      (cwd) =>
+        runStep({
+          args: [
+            "publish",
+            ...(cwd === pkgDir ? [] : ["--tolerate-republish"]),
+            "--access",
+            "public",
+            ...(options.dryRun ? ["--dry-run"] : []),
+          ],
+          cwd,
+          ...(token === undefined
+            ? {}
+            : { env: { NPM_CONFIG_TOKEN: Redacted.value(token) } }),
+          label: options.dryRun ? "npm:publish-dry-run" : "npm:publish",
+          program: "bun",
+        }),
+      { discard: true },
+    );
+  }).pipe(Effect.scoped);

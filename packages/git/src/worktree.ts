@@ -6,15 +6,17 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
+import type * as Es from "@gkze/carry-es-git";
 import { Effect } from "effect";
-import * as Es from "es-git";
 
 import type { Sha } from "@carry/domain/identifiers";
 
+import { confine, writeNoFollow } from "./confine";
 import type { Identity } from "./history";
 import {
   attempt,
   attemptAsync,
+  GitError,
   isMissing,
   toSha,
   toSignature,
@@ -29,66 +31,6 @@ export interface Worktree {
   readonly directory: string;
   readonly repository: Repository;
 }
-
-/**
- * Open the linked worktree `name`, creating it at `directory` when absent.
- * libgit2 creates a branch named after a new worktree; Carry detaches the
- * worktree and deletes that branch, also on every later open, so a crash
- * between the two never leaves the branch behind.
- */
-export const openWorktree = (
-  repository: Repository,
-  { at, directory, name }: { at: Sha; directory: string; name: string },
-) =>
-  Effect.gen(function* () {
-    yield* attemptAsync(`prepare ${directory}`, () =>
-      fs.mkdir(path.dirname(directory), { recursive: true }),
-    );
-    const exists = yield* attempt(`open worktree ${name}`, () =>
-      repository.worktrees().includes(name),
-    );
-    if (exists) {
-      const opened = yield* attempt(`open worktree ${name}`, () => {
-        const existing = Es.openRepositoryFromWorktree(
-          repository.findWorktree(name),
-        );
-        if (!existing.headDetached())
-          existing.setHeadDetached(existing.getCommit(at));
-        repository.findBranch(name, "Local")?.delete();
-        return existing;
-      });
-      return { directory, repository: opened } satisfies Worktree;
-    }
-    /*
-     * Start the worktree on its own branch at `at`, so creating it never
-     * depends on the repository's HEAD, which may be unborn.
-     */
-    yield* attempt(`open worktree ${name}`, () => {
-      repository.createBranch(name, repository.getCommit(at), { force: true });
-    });
-    const created = yield* attempt(`open worktree ${name}`, () => {
-      const opened = Es.openRepositoryFromWorktree(
-        repository.worktree(name, directory, { refName: `refs/heads/${name}` }),
-      );
-      opened.setHeadDetached(opened.getCommit(at));
-      repository.findBranch(name, "Local")?.delete();
-      return opened;
-    }).pipe(
-      Effect.onError(() =>
-        attempt(`clean up branch ${name}`, () => {
-          repository.findBranch(name, "Local")?.delete();
-        }).pipe(
-          Effect.tapError((cleanup) =>
-            Effect.logWarning(
-              `could not remove worktree branch ${name}: ${cleanup.message}`,
-            ),
-          ),
-          Effect.ignore,
-        ),
-      ),
-    );
-    return { directory, repository: created } satisfies Worktree;
-  });
 
 /** Discard every change and any operation in progress; detach at `at`. */
 export const reset = ({ repository }: Worktree, at: Sha) =>
@@ -190,6 +132,18 @@ const blobText = (repository: Repository, at: Sha, file: string) => {
   return blob === undefined ? "" : new TextDecoder().decode(blob.content());
 };
 
+const confined = (
+  root: string,
+  file: string,
+  access: "inspect" | "remove" | "write",
+) =>
+  confine(root, file, access).pipe(
+    Effect.mapError(
+      ({ problem }) =>
+        new GitError({ operation: `${access} ${file}`, reason: problem }),
+    ),
+  );
+
 /**
  * Which of `paths` have more conflict markers on disk than at `base`, so a file
  * that legitimately contains marker-like lines is not mistaken for an
@@ -200,22 +154,27 @@ export const conflictMarkers = (
   base: Sha,
   paths: readonly string[],
 ) =>
-  attemptAsync("scan for conflict markers", async () => {
-    const marked = await Promise.all(
-      paths.map(async (file) => {
-        const text = await fs
-          .readFile(path.join(directory, file), "utf8")
-          .catch((error: unknown) => {
-            if (isMissing(error)) return "";
-            throw error;
-          });
-        return markerCount(text) > markerCount(blobText(repository, base, file))
-          ? [file]
-          : [];
-      }),
-    );
-    return marked.flat();
-  });
+  Effect.forEach(
+    paths,
+    (file) =>
+      confined(directory, file, "inspect").pipe(
+        Effect.flatMap((target) =>
+          attemptAsync("scan for conflict markers", async () => {
+            const text = await fs
+              .readFile(target, "utf8")
+              .catch((error: unknown) => {
+                if (isMissing(error)) return "";
+                throw error;
+              });
+            return markerCount(text) >
+              markerCount(blobText(repository, base, file))
+              ? [file]
+              : [];
+          }),
+        ),
+      ),
+    { concurrency: 8 },
+  ).pipe(Effect.map((marked) => marked.flat()));
 
 /** Overwrite `paths` on disk with their content at `at`, or remove them. */
 export const restorePaths = (
@@ -233,15 +192,21 @@ export const restorePaths = (
       Effect.forEach(
         paths,
         (file) =>
-          attemptAsync(`restore ${file}`, async () => {
-            const target = path.join(directory, file);
-            const blob = tree.getPath(file)?.toObject(repository).peelToBlob();
-            if (blob === undefined) await fs.rm(target, { force: true });
-            else {
-              await fs.mkdir(path.dirname(target), { recursive: true });
-              await fs.writeFile(target, blob.content());
-            }
-          }),
+          confined(directory, file, "write").pipe(
+            Effect.flatMap((target) =>
+              attemptAsync(`restore ${file}`, async () => {
+                const blob = tree
+                  .getPath(file)
+                  ?.toObject(repository)
+                  .peelToBlob();
+                if (blob === undefined) await fs.rm(target, { force: true });
+                else {
+                  await fs.mkdir(path.dirname(target), { recursive: true });
+                  await writeNoFollow(target, blob.content());
+                }
+              }),
+            ),
+          ),
         { concurrency: 1, discard: true },
       ),
     ),
@@ -255,21 +220,12 @@ export const removePaths = (
   Effect.forEach(
     paths,
     (file) =>
-      attemptAsync(`remove ${file}`, () =>
-        fs.rm(path.join(directory, file), { force: true, recursive: true }),
+      confined(directory, file, "remove").pipe(
+        Effect.flatMap((target) =>
+          attemptAsync(`remove ${file}`, () =>
+            fs.rm(target, { force: true, recursive: true }),
+          ),
+        ),
       ),
     { concurrency: 1, discard: true },
   );
-
-/** The names of the repository's linked worktrees. */
-export const worktreeNames = (repository: Repository) =>
-  attempt("list worktrees", () => repository.worktrees());
-
-/** Remove the linked worktree `name` and its files. */
-export const removeWorktree = (repository: Repository, name: string) =>
-  attempt(`remove worktree ${name}`, () => {
-    if (!repository.worktrees().includes(name)) return;
-    repository
-      .findWorktree(name)
-      .prune({ locked: true, valid: true, workingTree: true });
-  });

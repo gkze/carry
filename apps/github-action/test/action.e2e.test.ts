@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
+import type { CarryConfigInput } from "@carry/domain/config";
 import { repositoryTest, git, writePatch } from "@carry/testing/fixture";
 import type { Repositories } from "@carry/testing/fixture";
 
@@ -83,7 +84,7 @@ await repositoryTest(
       patches: [{ branch: "patches/alpha", id: "alpha" }],
       upstream: { branch: "main", url: repositories.upstream },
       version: 1,
-    });
+    } satisfies CarryConfigInput);
     await fs.mkdir(path.join(repositories.checkout, ".carry"));
     await fs.writeFile(
       path.join(repositories.checkout, ".carry/config.json"),

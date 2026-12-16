@@ -1,0 +1,2 @@
+packages/es-git/build.sh text eol=lf
+packages/es-git/patches/*.patch text eol=lf whitespace=-blank-at-eol

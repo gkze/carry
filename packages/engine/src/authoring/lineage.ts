@@ -4,14 +4,14 @@
  */
 import { Effect } from "effect";
 
+import { lineageProblem } from "#src/capture/capture";
+import { lineage } from "#src/lineage";
 import type { Patch } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
 import type { Plan } from "@carry/domain/plan";
 import { isAncestor } from "@carry/git/history";
 import type { Repository } from "@carry/git/repository";
 
-import { lineageProblem } from "../capture/capture";
-import { lineage } from "../lineage";
 import { localTip } from "./support";
 
 export interface BranchCheck {

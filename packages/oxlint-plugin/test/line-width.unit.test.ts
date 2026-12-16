@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import formatterConfig from "../../../oxfmt.config";
-import { getLineWidth } from "../src/rules/line-width";
+import { getLineWidth } from "#src/rules/line-width";
+import formatterConfig from "@carry/root/oxfmt";
 
 await test(`the rule default stays aligned with the repository \
 formatter`, () => {

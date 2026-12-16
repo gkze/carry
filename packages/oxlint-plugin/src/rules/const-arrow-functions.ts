@@ -15,7 +15,7 @@ import type {
   Variable,
 } from "@oxlint/plugins";
 
-import { isTransparentExpression } from "./transparent-expression";
+import { isTransparentExpression } from "#src/rules/transparent-expression";
 
 interface FunctionState {
   hasLexicalHazard: boolean;

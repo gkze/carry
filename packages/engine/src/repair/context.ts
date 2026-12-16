@@ -5,6 +5,9 @@
  */
 import { Effect, Option } from "effect";
 
+import { Discussions } from "#src/discussions";
+import { priorRuns } from "#src/prior";
+import type { RefreshPayload } from "#src/run";
 import type { Patch } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
 import type {
@@ -20,10 +23,6 @@ import {
   showPatch,
 } from "@carry/git/history";
 import type { Repository } from "@carry/git/repository";
-
-import { Discussions } from "../discussions";
-import { priorRuns } from "../prior";
-import type { RefreshPayload } from "../run";
 
 /** The largest revision diff passed whole; longer diffs are truncated. */
 export const diffLimit = 65_536;

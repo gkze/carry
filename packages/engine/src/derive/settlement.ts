@@ -7,6 +7,8 @@
  */
 import { Effect } from "effect";
 
+import { publishedRevision } from "#src/lineage";
+import { patchMessage } from "#src/messages";
 import type { Patch } from "@carry/domain/config";
 import type { PatchId, Sha } from "@carry/domain/identifiers";
 import { proposalOf } from "@carry/domain/settlement";
@@ -14,8 +16,6 @@ import type { Settlement } from "@carry/domain/settlement";
 import { patchIdTrailer, trailerValues } from "@carry/domain/trailers";
 import { commit as readCommit } from "@carry/git/history";
 
-import { publishedRevision } from "../lineage";
-import { patchMessage } from "../messages";
 import { checkAdapted, ownTip } from "./adapted";
 import {
   deriveBase,

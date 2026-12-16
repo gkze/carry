@@ -7,8 +7,11 @@
 
 import type { CreateRule, ESTree } from "@oxlint/plugins";
 
-import { getLineWidth, lineWidthSchema } from "./line-width";
-import { hasForbiddenContext, isProvablyWidenedString } from "./string-context";
+import { getLineWidth, lineWidthSchema } from "#src/rules/line-width";
+import {
+  hasForbiddenContext,
+  isProvablyWidenedString,
+} from "#src/rules/string-context";
 
 const indentText = "  ";
 const minimumChunkRatio = 0.6;

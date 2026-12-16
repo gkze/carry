@@ -6,6 +6,8 @@ import path from "node:path";
 
 import { Effect, FileSystem } from "effect";
 
+import type { CarryConfigInput } from "@carry/domain/config";
+
 import { testEnvironment } from "./check-plan";
 import { VerifyError } from "./errors";
 import { captureStep, runStep } from "./process";
@@ -96,7 +98,7 @@ export const setupActionSmoke = (directory: string) =>
         ["test", "-f", "greeting.txt"],
       ],
       version: 1,
-    };
+    } satisfies CarryConfigInput;
     yield* writeFile(
       path.join(forkWork, ".carry/config.json"),
       `${JSON.stringify(config, undefined, 2)}\n`,

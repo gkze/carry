@@ -45,13 +45,41 @@ const defaultHeaders = (token: Redacted.Redacted) => ({
   "x-github-api-version": "2022-11-28",
 });
 
-const requestJson = (options: {
-  readonly body?: unknown;
-  readonly method: "GET" | "PATCH" | "POST";
-  readonly send?: SendRest;
-  readonly token: Redacted.Redacted;
-  readonly url: string;
-}) => {
+type ReleaseRequest =
+  | { readonly body?: never; readonly method: "GET" }
+  | {
+      readonly body: { readonly force: true; readonly sha: string };
+      readonly method: "PATCH";
+    }
+  | {
+      readonly body:
+        | {
+            readonly generate_release_notes: true;
+            readonly name: string;
+            readonly tag_name: string;
+          }
+        | { readonly ref: `refs/tags/${string}`; readonly sha: string }
+        | {
+            readonly message: string;
+            readonly object: string;
+            readonly tag: string;
+            readonly tagger: {
+              readonly date: string;
+              readonly email: string;
+              readonly name: string;
+            };
+            readonly type: "commit";
+          };
+      readonly method: "POST";
+    };
+
+const requestJson = (
+  options: ReleaseRequest & {
+    readonly send?: SendRest;
+    readonly token: Redacted.Redacted;
+    readonly url: string;
+  },
+) => {
   const send: SendRest =
     options.send ?? ((url, request) => fetch(url, request));
   return Effect.tryPromise({

@@ -8,9 +8,10 @@
 import { Effect, Option, Ref } from "effect";
 import { Activity } from "effect/workflow";
 
-import { asGitFailure, RefreshError } from "../errors";
-import { writeRepairLog } from "../report";
-import type { RunContext } from "../run";
+import { asGitFailure, RefreshError } from "#src/errors";
+import { writeRepairLog } from "#src/report";
+import type { RunContext } from "#src/run";
+
 import { RepairAgent } from "./agent";
 import { budgetStop, conversation } from "./budget";
 import { opening } from "./prompt";

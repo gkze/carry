@@ -21,6 +21,8 @@ export interface RepositorySlug {
 
 const semverTag =
   /^v(?<major>0|[1-9]\d*)\.(?<minor>0|[1-9]\d*)\.(?<patch>0|[1-9]\d*)$/u;
+export const isReleaseVersion = (version: string) =>
+  semverTag.test(`v${version}`);
 const repositoryPattern =
   /^(?<owner>[A-Za-z0-9_.-]+)\/(?<name>[A-Za-z0-9_.-]+)$/u;
 

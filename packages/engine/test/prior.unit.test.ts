@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { recentRuns } from "../src/recent-runs";
+import { recentRuns } from "#src/recent-runs";
 
 await test("history excludes the current run and keeps newest reports first", () => {
   assert.deepEqual(

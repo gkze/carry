@@ -256,7 +256,8 @@ await repositoryTest(
 await repositoryTest(
   "a success reply whose refs did not move is rejected",
   async (repositories) => {
-    const { upstream, applyWith, fakeGitHub } = await setup(repositories);
+    const { upstream, applyWith, fakeGitHub, stagingRefs } =
+      await setup(repositories);
 
     const { send } = fakeGitHub("ignores-update");
     const result = await applyWith(send, [
@@ -264,10 +265,8 @@ await repositoryTest(
     ]);
     assert.ok(Result.isFailure(result));
     assert.equal(result.failure._tag, "PromotionRejected");
-    assert.match(
-      JSON.stringify(result.failure),
-      /do not hold their new values/u,
-    );
+    assert.match(result.failure.message, /do not hold their new values/u);
+    assert.deepEqual(await stagingRefs(), []);
   },
 );
 

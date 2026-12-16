@@ -28,7 +28,7 @@ export type PatchId = typeof PatchId.Type;
  * that attempt instead of starting another.
  */
 export const RunId = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u),
+  Schema.isPattern(/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*(?<!\.|\.lock)$/u),
 ).pipe(Schema.brand("RunId"));
 export type RunId = typeof RunId.Type;
 
@@ -38,10 +38,47 @@ export type RunId = typeof RunId.Type;
  */
 export const BranchName = Schema.String.check(
   Schema.isPattern(
-    /^(?![-/])(?!.*(?:\.\.|\/\/|\/\.|@\{))[A-Za-z0-9._/-]+(?<![./]|\.lock)$/u,
+    new RegExp(
+      String.raw`^(?![-./])(?!.*(?:\.\.|\/\/|\/\.|\.\/|\.lock\/))` +
+        String.raw`[A-Za-z0-9._/-]+(?<![./]|\.lock)$`,
+      "u",
+    ),
   ),
 ).pipe(Schema.brand("BranchName"));
 export type BranchName = typeof BranchName.Type;
 
 /** The full Git ref name for a branch. */
 export const branchRef = (branch: BranchName) => `refs/heads/${branch}`;
+
+/** The remote review branch where a gated adaptation waits. */
+export const reviewRef = (patch: PatchId) => `refs/heads/carry/review/${patch}`;
+
+/** No publication, patch or review ref can occupy another's namespace. */
+export const distinctForkRefs = Schema.makeFilter<{
+  readonly fork: { readonly branch: BranchName };
+  readonly patches: readonly {
+    readonly branch: BranchName;
+    readonly id: PatchId;
+  }[];
+}>(({ fork, patches }) => {
+  const names = [
+    branchRef(fork.branch),
+    ...patches.flatMap((patch) => [
+      branchRef(patch.branch),
+      reviewRef(patch.id),
+    ]),
+  ];
+  const destinations = new Set(names);
+  if (destinations.size !== names.length)
+    return "published, patch and review branches must be distinct";
+  const shadowed = names.find((name) =>
+    name
+      .split("/")
+      .some((_, index, parts) =>
+        destinations.has(parts.slice(0, index).join("/")),
+      ),
+  );
+  return shadowed === undefined
+    ? undefined
+    : `another fork branch shadows ${shadowed}`;
+});

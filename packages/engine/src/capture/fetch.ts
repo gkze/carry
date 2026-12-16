@@ -5,17 +5,17 @@
  */
 import { Effect } from "effect";
 
+import { MissingUpstream } from "#src/errors";
+import { outage } from "#src/outage";
+import { runRef } from "#src/run";
+import type { RefreshPayload } from "#src/run";
 import type { Patch } from "@carry/domain/config";
+import { branchRef } from "@carry/domain/identifiers";
 import type { PatchId, Sha } from "@carry/domain/identifiers";
 import { fetchRef, fetchRefs } from "@carry/git/refs";
 import type { FetchRef, FetchRefs } from "@carry/git/refs";
 import { isTransientGitError } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
-
-import { MissingUpstream } from "../errors";
-import { outage } from "../outage";
-import { headRef, runRef } from "../run";
-import type { RefreshPayload } from "../run";
 
 /**
  * A fetch whose transient transport/network failure is an unrecorded outage;
@@ -48,7 +48,7 @@ export const fetchUpstream = ({ credentials, payload, repository }: Fetching) =>
     const tip = yield* fetchOrDie(repository, {
       ...(upstream.authenticate ? credentials : {}),
       into: runRef(payload.run, "upstream"),
-      ref: headRef(upstream.branch),
+      ref: branchRef(upstream.branch),
       remote: upstream.url,
     });
     if (tip === undefined)
@@ -67,21 +67,24 @@ export const fetchForkRefs = (
   { credentials, payload, repository }: Fetching,
   patches: readonly Patch[],
 ) => {
-  const publishedRef = headRef(payload.config.fork.branch);
+  const publishedRef = branchRef(payload.config.fork.branch);
   return fetchManyOrDie(repository, {
     ...credentials,
     refs: [
       { into: runRef(payload.run, "previous"), ref: publishedRef },
       ...patches.map((patch) => ({
         into: runRef(payload.run, `patches/${patch.id}`),
-        ref: headRef(patch.branch),
+        ref: branchRef(patch.branch),
       })),
     ],
     remote: payload.config.fork.remote,
   }).pipe(
     Effect.map((resolved) => ({
       patches: new Map<PatchId, Sha | undefined>(
-        patches.map((patch) => [patch.id, resolved.get(headRef(patch.branch))]),
+        patches.map((patch) => [
+          patch.id,
+          resolved.get(branchRef(patch.branch)),
+        ]),
       ),
       previous: resolved.get(publishedRef),
     })),

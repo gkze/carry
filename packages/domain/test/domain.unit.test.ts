@@ -3,13 +3,19 @@ import { test } from "node:test";
 
 import { Effect, Exit, Result, Schema } from "effect";
 
-import { configDigest, decodeConfig, Patch } from "@carry/domain/config";
-import { PatchId } from "@carry/domain/identifiers";
+import {
+  configDigest,
+  decodeConfig,
+  Patch,
+  StripPath,
+} from "@carry/domain/config";
+import type { CarryConfigInput } from "@carry/domain/config";
+import { BranchName, PatchId, RunId } from "@carry/domain/identifiers";
 import { plan, settlementBatches } from "@carry/domain/plan";
 import { checkCoverage, StackManifest } from "@carry/domain/settlement";
 
-const patch = Schema.decodeUnknownSync(Patch);
-const id = Schema.decodeUnknownSync(PatchId);
+const patch = Schema.decodeSync(Patch);
+const id = Schema.decodeSync(PatchId);
 const sha = (digit: string) => digit.repeat(40);
 
 const problem = (input: readonly Patch[]) => {
@@ -59,7 +65,7 @@ await test("configuration fills defaults and rejects unknown keys", () => {
     patches: [{ branch: "p/a", id: "a" }],
     upstream: { branch: "main", url: "https://example.com/u.git" },
     version: 1,
-  };
+  } satisfies CarryConfigInput;
   const decoded = Effect.runSync(decodeConfig(JSON.stringify(base)));
   assert.deepEqual(decoded.patches[0], {
     branch: "p/a",
@@ -82,7 +88,10 @@ await test("configuration fills defaults and rejects unknown keys", () => {
 
   const withRepair = Effect.runSync(
     decodeConfig(
-      JSON.stringify({ ...base, repair: { model: "anthropic/claude-sonnet" } }),
+      JSON.stringify({
+        ...base,
+        repair: { model: "anthropic/claude-sonnet" },
+      } satisfies CarryConfigInput),
     ),
   );
   assert.deepEqual(withRepair.repair?.model, {
@@ -91,14 +100,7 @@ await test("configuration fills defaults and rejects unknown keys", () => {
   });
   const reordered = Effect.runSync(
     decodeConfig(
-      JSON.stringify(
-        Object.fromEntries([
-          ["patches", [{ branch: "p/a", id: "a" }]],
-          ["version", 1],
-          ["upstream", { branch: "main", url: "https://example.com/u.git" }],
-          ["fork", { branch: "published", remote: "origin" }],
-        ]),
-      ),
+      JSON.stringify(Object.fromEntries(Object.entries(base).toReversed())),
     ),
   );
   assert.equal(configDigest(decoded), configDigest(reordered));
@@ -108,10 +110,10 @@ await test("coverage rejects manifests that disagree with the plan", () => {
   const planned = plan(patches);
   assert.ok(Result.isSuccess(planned));
   const manifest = (
-    settlements: readonly unknown[],
-    stack: readonly unknown[],
+    settlements: (typeof StackManifest.Encoded)["settlements"],
+    stack: (typeof StackManifest.Encoded)["stack"],
   ) =>
-    Schema.decodeUnknownSync(StackManifest)({
+    Schema.decodeSync(StackManifest)({
       candidate: sha("f"),
       config: "a".repeat(64),
       run: "r",
@@ -121,7 +123,7 @@ await test("coverage rejects manifests that disagree with the plan", () => {
       version: 1,
     });
   const accepted = (patchId: string, digit: string) => ({
-    _tag: "Accepted",
+    _tag: "Accepted" as const,
     commit: sha(digit),
     patch: patchId,
     source: sha(digit),
@@ -173,4 +175,53 @@ await test("settlement batches separate dependencies and preserve serial order b
     );
   assert.deepEqual(batches(1), [["a"], ["b"], ["c"], ["d"]]);
   assert.deepEqual(batches(2), [["a", "d"], ["b"], ["c"]]);
+});
+
+await test("strip targets must identify a path beneath the worktree", () => {
+  for (const value of [
+    ".",
+    "./.",
+    ".//",
+    "src/..",
+    String.raw`..\outside`,
+    "C:/tmp",
+    "file\0name",
+    ".git/config",
+    "nested/.Git",
+  ])
+    assert.equal(Schema.is(StripPath)(value), false, value);
+  assert.ok(Schema.is(StripPath)(".github/workflows"));
+});
+
+await test("branch and run names must survive use inside a Git ref", () => {
+  for (const name of [".hidden", "foo.lock/bar", "bad./name"])
+    assert.equal(Schema.is(BranchName)(name), false, name);
+  for (const name of ["bad..name", "nightly.lock", "trailing."])
+    assert.equal(Schema.is(RunId)(name), false, name);
+  assert.ok(Schema.is(BranchName)("feature/1.2.3"));
+  assert.ok(Schema.is(RunId)("nightly.1"));
+});
+
+const forkConfig = (branch: string, sibling: string) =>
+  Effect.runSyncExit(
+    decodeConfig(
+      JSON.stringify({
+        fork: { branch, remote: "origin" },
+        patches: [
+          { branch: "p/a", id: "a" },
+          { branch: sibling, id: "b" },
+        ],
+        upstream: { branch: "main", url: "upstream" },
+        version: 1,
+      }),
+    ),
+  );
+
+await test("fork destinations cannot share or shadow a Git ref", () => {
+  assert.ok(Exit.isSuccess(forkConfig("main", "p/b")));
+  assert.ok(Exit.isFailure(forkConfig("p/a", "p/b")));
+  assert.ok(Exit.isFailure(forkConfig("main", "p/a")));
+  assert.ok(Exit.isFailure(forkConfig("main", "carry/review/a")));
+  assert.ok(Exit.isFailure(forkConfig("carry", "p/b")));
+  assert.ok(Exit.isFailure(forkConfig("main", "p/a/nested")));
 });

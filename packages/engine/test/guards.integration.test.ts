@@ -13,12 +13,11 @@ import { after, test } from "node:test";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { Effect, Exit, Option, Schema, Stream } from "effect";
 
+import { timedOutStatus } from "#src/check-policy";
+import { RepairToolkit, repairHandlers } from "#src/repair/tools";
+import { claimRun, withStateLock } from "#src/state";
+import { CheckEnvironment, outputLimit, runCommand } from "#src/verify";
 import { ConfigDigest, RunId } from "@carry/domain/identifiers";
-
-import { timedOutStatus } from "../src/check-policy";
-import { RepairToolkit, repairHandlers } from "../src/repair/tools";
-import { claimRun, withStateLock } from "../src/state";
-import { CheckEnvironment, outputLimit, runCommand } from "../src/verify";
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "carry guards "));
 after(() => fs.rm(root, { force: true, recursive: true }));

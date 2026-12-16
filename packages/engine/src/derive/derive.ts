@@ -15,14 +15,14 @@
  */
 import { Effect } from "effect";
 
+import { lineage } from "#src/lineage";
+import { stackMessage } from "#src/messages";
+import { applyStrip } from "#src/replay";
+import { carryIdentity } from "#src/run";
 import { isShipped, proposalOf } from "@carry/domain/settlement";
 import type { StackManifest } from "@carry/domain/settlement";
 import { isAncestor } from "@carry/git/history";
 
-import { lineage } from "../lineage";
-import { stackMessage } from "../messages";
-import { applyStrip } from "../replay";
-import { carryIdentity } from "../run";
 import { deriving, invalid, replayed } from "./replay";
 import type { Derivation, Deriving } from "./replay";
 import { checkSettlement } from "./settlement";

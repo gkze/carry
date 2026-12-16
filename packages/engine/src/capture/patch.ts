@@ -6,16 +6,15 @@
  */
 import { Effect } from "effect";
 
+import { InvalidPatch } from "#src/errors";
+import { lineage } from "#src/lineage";
+import type { Lineage } from "#src/lineage";
 import type { Patch } from "@carry/domain/config";
 import type { PatchId, Sha } from "@carry/domain/identifiers";
 import type { Plan } from "@carry/domain/plan";
 import { patchIdTrailer } from "@carry/domain/trailers";
 import { isAncestor } from "@carry/git/history";
 import type { Repository } from "@carry/git/repository";
-
-import { InvalidPatch } from "../errors";
-import { lineage } from "../lineage";
-import type { Lineage } from "../lineage";
 
 /**
  * Why a patch branch's lineage is not exactly one own commit above its

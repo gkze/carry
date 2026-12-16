@@ -10,8 +10,8 @@
 
 import type { ESTree } from "@oxlint/plugins";
 
-import { climbReachesRoot } from "./repository-boundary";
-import type { TraversalLocation } from "./repository-boundary";
+import { climbReachesRoot } from "#src/rules/repository-boundary";
+import type { TraversalLocation } from "#src/rules/repository-boundary";
 
 const lastItemIndex = -1;
 

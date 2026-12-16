@@ -90,13 +90,14 @@ await repositoryTest(
   async (repositories) => {
     const { run } = harness(repositories);
     const { checkout, root } = repositories;
-    for (const linked of ["runs", "worktrees"]) {
+    for (const linked of ["runs", "worktrees", "journals", "pruned"]) {
       const state = path.join(root, `state-${linked}`);
       const target = path.join(root, `other-${linked}`);
       await fs.mkdir(state);
       await fs.mkdir(target);
       await fs.symlink(target, path.join(state, linked));
       for (const id of ["first", "second"]) {
+        await fs.mkdir(path.join(target, id), { recursive: true });
         await fs.mkdir(path.join(state, "runs", id), { recursive: true });
         await fs.writeFile(
           path.join(state, "runs", id, "config"),

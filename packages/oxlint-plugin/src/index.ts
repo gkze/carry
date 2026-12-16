@@ -1,13 +1,13 @@
 import { definePlugin } from "@oxlint/plugins";
 
-import { compactArrowReturnsRule } from "./rules/compact-arrow-returns";
-import { compactControlStatementsRule } from "./rules/compact-control-statements";
-import { constArrowFunctionsRule } from "./rules/const-arrow-functions";
-import { explicitExportedConstTypesRule } from "./rules/explicit-exported-const-types";
-import { noDefiniteAssignmentAssertionsRule } from "./rules/no-definite-assignment-assertions";
-import { noHardcodedRootTraversalRule } from "./rules/no-hardcoded-root-traversal";
-import { noImportExtensionsRule } from "./rules/no-import-extensions";
-import { splitLongStringsRule } from "./rules/split-long-strings";
+import { compactArrowReturnsRule } from "#src/rules/compact-arrow-returns";
+import { compactControlStatementsRule } from "#src/rules/compact-control-statements";
+import { constArrowFunctionsRule } from "#src/rules/const-arrow-functions";
+import { explicitExportedConstTypesRule } from "#src/rules/explicit-exported-const-types";
+import { noDefiniteAssignmentAssertionsRule } from "#src/rules/no-definite-assignment-assertions";
+import { noHardcodedRootTraversalRule } from "#src/rules/no-hardcoded-root-traversal";
+import { noImportExtensionsRule } from "#src/rules/no-import-extensions";
+import { splitLongStringsRule } from "#src/rules/split-long-strings";
 
 export const plugin = definePlugin({
   meta: { name: "@carry/oxlint-plugin" },

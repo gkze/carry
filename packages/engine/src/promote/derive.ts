@@ -7,12 +7,11 @@ import path from "node:path";
 
 import { Effect } from "effect";
 
+import { derive } from "#src/derive/derive";
+import type { Derivation } from "#src/derive/derive";
+import { worktreesRoot } from "#src/files";
+import { openWorktree, removeWorktree } from "@carry/git/linked";
 import type { Repository } from "@carry/git/repository";
-import { openWorktree, removeWorktree } from "@carry/git/worktree";
-
-import { derive } from "../derive/derive";
-import type { Derivation } from "../derive/derive";
-import { worktreesRoot } from "../files";
 
 /** Hex digits of the candidate's digest in the worktree's name. */
 const nameDigits = 12;
@@ -28,15 +27,12 @@ export const deriveCandidate = (
     .update(manifest.candidate)
     .digest("hex")
     .slice(0, nameDigits)}`;
+  const directory = path.join(worktreesRoot(state), "promote", name);
   return Effect.acquireUseRelease(
-    openWorktree(repository, {
-      at: manifest.upstream,
-      directory: path.join(worktreesRoot(state), "promote", name),
-      name,
-    }),
+    openWorktree(repository, { at: manifest.upstream, directory, name }),
     (worktree) => derive({ ...derivation, worktree }),
     () =>
-      removeWorktree(repository, name).pipe(
+      removeWorktree(repository, name, directory).pipe(
         Effect.tapError((error) =>
           Effect.logWarning(
             `could not remove promotion worktree ${name}: ${error.message}`,

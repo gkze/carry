@@ -11,14 +11,14 @@
  */
 import { Effect } from "effect";
 
+import { asGitFailure, ForkAdvanced, InvalidManifest } from "#src/errors";
+import { RefTransaction } from "#src/transaction";
+import type { Guarantee, RefChange } from "#src/transaction";
+import { branchRef } from "@carry/domain/identifiers";
 import type { Sha } from "@carry/domain/identifiers";
 import type { StackManifest } from "@carry/domain/settlement";
 import { commit as readCommit } from "@carry/git/history";
 
-import { asGitFailure, ForkAdvanced, InvalidManifest } from "../errors";
-import { headRef } from "../run";
-import { RefTransaction } from "../transaction";
-import type { Guarantee, RefChange } from "../transaction";
 import { deriveCandidate } from "./derive";
 import { readInputs } from "./inputs";
 import type { PromoteInput } from "./inputs";
@@ -27,7 +27,7 @@ import {
   backupRef,
   expiredBackups,
   plannedChanges,
-  trackedRefs,
+  refTargets,
 } from "./refs";
 
 export type { PromoteInput } from "./inputs";
@@ -67,7 +67,7 @@ export const promote = (input: PromoteInput & { readonly state: string }) =>
   Effect.gen(function* () {
     const { config, manifest } = input;
     const { fetched, repository } = yield* readInputs(input);
-    const published = headRef(config.fork.branch);
+    const published = branchRef(config.fork.branch);
     yield* checkPublished(manifest, fetched.published);
     const transaction = yield* RefTransaction;
     const existing = yield* transaction.list(backupPrefix);
@@ -94,18 +94,18 @@ export const promote = (input: PromoteInput & { readonly state: string }) =>
             (yield* readCommit(repository, manifest.previous)).committer
               .timestamp,
           );
-    const current = yield* transaction.read(trackedRefs(input, backup));
+    const targets = refTargets(input, backup);
+    const current = yield* transaction.read(targets.map(({ ref }) => ref));
     yield* checkPublished(manifest, current.get(published));
-    const pending = plannedChanges(input, current, backup);
-    if (pending.length === 0)
+    const refs = [
+      ...plannedChanges(targets, current),
+      ...expiredBackups(existing, backup, config.retention.backups),
+    ];
+    if (refs.length === 0)
       return {
         _tag: "AlreadyPromoted",
         candidate: manifest.candidate,
       } satisfies Promotion;
-    const refs = [
-      ...pending,
-      ...expiredBackups(existing, backup, config.retention.backups),
-    ];
     yield* transaction.apply(refs);
     return {
       _tag: "Promoted",

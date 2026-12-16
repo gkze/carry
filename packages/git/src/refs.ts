@@ -1,10 +1,6 @@
 /* Reading, writing, fetching, and pushing refs. */
-import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
-
+import type * as Es from "@gkze/carry-es-git";
 import { Effect } from "effect";
-import type * as Es from "es-git";
 
 import type { Sha } from "@carry/domain/identifiers";
 
@@ -12,125 +8,49 @@ import {
   attempt,
   attemptAsync,
   GitError,
-  isMissing,
   toSha,
   withRemote,
 } from "./repository";
 import type { Repository } from "./repository";
 
-/** The commit a local ref points at, or `undefined` when it is absent. */
-export const target = (repository: Repository, ref: string) =>
-  attempt(`read ${ref}`, () => repository.findReference(ref)?.target()).pipe(
-    Effect.flatMap((value) =>
-      typeof value === "string"
-        ? toSha(`read ${ref}`, value)
-        : Effect.undefined,
+/** Only a missing lookup is recoverable. */
+const lookup = (repository: Repository, ref: string) =>
+  attempt(`read ${ref}`, () => repository.getReference(ref)).pipe(
+    Effect.catchIf(
+      (error) => error.gitCode === "NotFound",
+      () => Effect.undefined,
     ),
   );
 
-/** Remove a local ref if it exists. */
-export const deleteRef = (repository: Repository, ref: string) =>
-  attempt(`delete ${ref}`, () => {
-    repository.findReference(ref)?.delete();
-  });
-
-/**
- * Point a local ref at a commit, replacing any value. The bindings create only
- * branches and tags, so this creates a scratch tag and renames it into place.
- * Each call uses its own scratch name, so concurrent writers never exchange
- * values, and a failed rename removes the scratch tag again.
- */
-export const setRef = (repository: Repository, ref: string, commit: Sha) =>
-  Effect.gen(function* () {
-    const scratch = `carry-scratch-${randomUUID()}`;
-    const scratchRef = `refs/tags/${scratch}`;
-    yield* attempt(`set ${ref}`, () => {
-      repository.createLightweightTag(scratch, repository.getObject(commit), {
-        force: true,
-      });
-    });
-    yield* attempt(`set ${ref}`, () => {
-      repository.getReference(scratchRef).rename(ref, { force: true });
-    }).pipe(
-      Effect.onError(() =>
-        deleteRef(repository, scratchRef).pipe(
-          Effect.tapError((cleanup) =>
-            Effect.logWarning(
-              `could not remove scratch tag ${scratchRef}: ${cleanup.message}`,
-            ),
+export const target = (repository: Repository, ref: string) =>
+  lookup(repository, ref).pipe(
+    Effect.flatMap((found) =>
+      found === undefined
+        ? Effect.undefined
+        : attempt(`resolve ${ref}`, () => found.resolve().target()).pipe(
+            Effect.flatMap((id) => toSha(`read ${ref}`, id)),
           ),
-          Effect.ignore,
-        ),
-      ),
-    );
+    ),
+  );
+
+export const deleteRef = (repository: Repository, ref: string) =>
+  lookup(repository, ref).pipe(
+    Effect.flatMap((found) => attempt(`delete ${ref}`, () => found?.delete())),
+  );
+
+export const setRef = (repository: Repository, ref: string, commit: Sha) =>
+  attempt(`set ${ref}`, () => {
+    repository.setDirectRef(ref, commit);
   });
 
-const packedLine = /^(?<sha>[0-9a-f]{40}) (?<name>\S+)$/u;
-
-/** Loose ref files under `directory`, named relative to the Git directory. */
-const looseRefs = async (gitDirectory: string, directory: string) => {
-  const entries = await fs
-    .readdir(path.join(gitDirectory, directory), {
-      recursive: true,
-      withFileTypes: true,
-    })
-    .catch((error: unknown) => {
-      if (isMissing(error)) return [];
-      throw error;
-    });
-  const files = entries
-    .filter((entry) => entry.isFile() && !entry.name.endsWith(".lock"))
-    .map((entry) => path.join(entry.parentPath, entry.name));
-  const read = await Promise.all(
-    files.map(async (file): Promise<readonly [string, string] | undefined> => {
-      const value = await fs.readFile(file, "utf8").catch((error: unknown) => {
-        if (isMissing(error)) return;
-        throw error;
-      });
-      return value === undefined
-        ? undefined
-        : [
-            path.relative(gitDirectory, file).split(path.sep).join("/"),
-            value.trim(),
-          ];
-    }),
-  );
-  return read.filter((entry) => entry !== undefined);
-};
-
-/**
- * Every local ref under `prefix` and its commit. The bindings cannot list
- * references, so this reads loose refs and `packed-refs` from the repository's
- * Git directory; Carry lists only refs it owns, which are never symbolic.
- */
+/** Let libgit2 choose the common ref store, including packed and loose refs. */
 export const listRefs = (repository: Repository, prefix: string) =>
   prefix.startsWith("refs/")
-    ? attemptAsync(`list ${prefix}`, async () => {
-        const gitDirectory = repository.path();
-        const packed = await fs
-          .readFile(path.join(gitDirectory, "packed-refs"), "utf8")
-          .catch((error: unknown) => {
-            if (isMissing(error)) return "";
-            throw error;
-          });
-        const packedEntries = packed.split("\n").flatMap((line) => {
-          const { name, sha } = packedLine.exec(line)?.groups ?? {};
-          return name?.startsWith(prefix) === true && sha !== undefined
-            ? ([[name, sha]] as const)
-            : [];
-        });
-        const directory = prefix.slice(0, prefix.lastIndexOf("/") + 1);
-        const looseEntries = (await looseRefs(gitDirectory, directory)).filter(
-          ([name]) => name.startsWith(prefix),
-        );
-        return [...new Map([...packedEntries, ...looseEntries])];
-      }).pipe(
+    ? attempt(`list ${prefix}`, () => repository.directRefs(prefix)).pipe(
         Effect.flatMap((entries) =>
-          Effect.all(
-            entries.map(([name, value]) =>
-              toSha(`list ${prefix}`, value).pipe(
-                Effect.map((sha) => [name, sha] as const),
-              ),
+          Effect.forEach(entries, ({ name, oid }) =>
+            toSha(`list ${prefix}`, oid).pipe(
+              Effect.map((sha) => [name, sha] as const),
             ),
           ),
         ),

@@ -4,16 +4,24 @@
   "private": true,
   "description": "Reaches Git repositories through libgit2, with typed failures.",
   "type": "module",
+  "imports": {
+    "#src/*": "./src/*.ts"
+  },
   "exports": {
     "./history": "./src/history.ts",
     "./refs": "./src/refs.ts",
     "./repository": "./src/repository.ts",
-    "./worktree": "./src/worktree.ts"
+    "./worktree": "./src/worktree.ts",
+    "./confine": "./src/confine.ts",
+    "./linked": "./src/linked.ts"
   },
   "dependencies": {
     "@carry/domain": "workspace:*",
+    "@gkze/carry-es-git": "workspace:*",
     "diff": "catalog:",
-    "effect": "catalog:",
-    "es-git": "catalog:"
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@carry/testing": "workspace:*"
   }
 }

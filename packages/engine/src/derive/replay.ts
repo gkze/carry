@@ -6,6 +6,10 @@
  */
 import { Effect } from "effect";
 
+import { InvalidManifest } from "#src/errors";
+import { replay, rulesFor } from "#src/replay";
+import type { Regenerator, ReplayEnvironment } from "#src/replay";
+import { carryIdentity } from "#src/run";
 import type { CarryConfig, Patch } from "@carry/domain/config";
 import type { PatchId, Sha } from "@carry/domain/identifiers";
 import type { Plan } from "@carry/domain/plan";
@@ -14,11 +18,6 @@ import type { Settlement, StackManifest } from "@carry/domain/settlement";
 import { commit as readCommit, parent } from "@carry/git/history";
 import { restorePaths } from "@carry/git/worktree";
 import type { Worktree } from "@carry/git/worktree";
-
-import { InvalidManifest } from "../errors";
-import { replay, rulesFor } from "../replay";
-import type { Regenerator, ReplayEnvironment } from "../replay";
-import { carryIdentity } from "../run";
 
 export interface Fetched {
   /** The published branch as promotion found it, if it exists. */

@@ -7,7 +7,7 @@ import {
   normalizeApiUrl,
   parseReleaseTag,
   parseRepositorySlug,
-} from "../src/release-policy";
+} from "@carry/dev/release-policy";
 
 await test("parseReleaseTag extracts version and floating major tag", () => {
   assert.deepEqual(Effect.runSync(parseReleaseTag("v1.2.3")), {

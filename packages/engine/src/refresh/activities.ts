@@ -5,15 +5,14 @@
  */
 import { Activity } from "effect/workflow";
 
+import { assemble } from "#src/assemble/assemble";
+import { captureInputs } from "#src/capture/capture";
+import { asGitFailure, RefreshError } from "#src/errors";
+import { Capture } from "#src/run";
+import type { RefreshPayload, RunContext } from "#src/run";
 import type { Plan } from "@carry/domain/plan";
 import { StackManifest } from "@carry/domain/settlement";
 import type { Settlement } from "@carry/domain/settlement";
-
-import { assemble } from "../assemble/assemble";
-import { captureInputs } from "../capture/capture";
-import { asGitFailure, RefreshError } from "../errors";
-import { Capture } from "../run";
-import type { RefreshPayload, RunContext } from "../run";
 
 /** Capture the run's inputs as a journaled activity. */
 export const captureActivity = (payload: RefreshPayload, planned: Plan) =>

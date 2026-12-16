@@ -5,7 +5,8 @@ import path from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 
-import lintConfig from "../../../oxlint.config";
+import lintConfig from "@carry/root/oxlint";
+
 import { execute, fixture, repository } from "./support";
 
 await test(`configured syntax rules are stable after one lint and format \

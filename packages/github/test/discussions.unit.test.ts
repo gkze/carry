@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { linkedIssues } from "../src/linked-issues";
+import { linkedIssues } from "#src/linked-issues";
 
 await test("limit discussion lookups to unique local references", () => {
   assert.deepEqual(

@@ -8,7 +8,7 @@
  * `refs/pull/`; they return empty for custom namespaces such as
  * `refs/carry/backups/`, whereas `updateRefs` and Git fetch handle all refs.
  */
-import { Effect, Exit, Redacted, Result, Schema } from "effect";
+import { Effect, Redacted, Result, Schema } from "effect";
 
 import { RepositoryId, UpdateRefs } from "#operations";
 import { Sha } from "@carry/domain/identifiers";
@@ -136,9 +136,9 @@ const refUpdate = (name: string, afterOid: Sha, beforeOid: Sha) => ({
 });
 
 export const github = (options: GitHubOptions) => {
-  const { name, owner } = options.target;
+  const { name: repositoryName, owner } = options.target;
   const serverUrl = options.serverUrl.href.replace(/\/+$/u, "");
-  const remote = `${serverUrl}/${owner}/${name}.git`;
+  const remote = `${serverUrl}/${owner}/${repositoryName}.git`;
   const credential = tokenCredential(options.token);
   const readFrom = (repository: Repository, refs: readonly string[]) =>
     fetchRefs(repository, {
@@ -167,7 +167,6 @@ export const github = (options: GitHubOptions) => {
           : [{ ref: `${options.staging}/${String(index)}`, to: change.to }],
       );
       const repository = yield* open(options.repository);
-      yield* push(repository, { credential, remote, updates: staged });
       const refUpdates = [
         ...changes.map(({ expected, ref, to }) =>
           refUpdate(ref, to ?? absent, expected ?? absent),
@@ -175,6 +174,8 @@ export const github = (options: GitHubOptions) => {
         ...staged.map(({ ref, to }) => refUpdate(ref, absent, to)),
       ];
       const mutation = Effect.gen(function* () {
+        if (staged.length > 0)
+          yield* push(repository, { credential, remote, updates: staged });
         const reply = yield* graphql(request, UpdateRefs, {
           input: { refUpdates, repositoryId: id },
         });
@@ -187,31 +188,39 @@ export const github = (options: GitHubOptions) => {
           return yield* new PromotionRejected({
             reason: "GitHub's reply does not confirm the ref updates",
           });
+        const after = yield* readFrom(
+          repository,
+          refUpdates.map(({ name }) => name),
+        );
+        const unmoved = refUpdates.filter(
+          ({ name, afterOid }) => (after.get(name) ?? absent) !== afterOid,
+        );
+        if (unmoved.length > 0)
+          return yield* new PromotionRejected({
+            reason:
+              "GitHub reported success, but these refs do not hold their new " +
+              `values: ${unmoved.map(({ name }) => name).join(", ")}`,
+          });
       });
-      const unstage = push(repository, {
-        credential,
-        remote,
-        updates: staged.map(({ ref }) => ({ ref })),
+      // A failed push can stage only a subset. Leave unrelated values alone.
+      const unstage = Effect.gen(function* () {
+        if (staged.length === 0) return;
+        const refs = yield* readFrom(
+          repository,
+          staged.map(({ ref }) => ref),
+        );
+        const updates = staged.flatMap(({ ref, to }) =>
+          refs.get(ref) === to ? [{ ref }] : [],
+        );
+        if (updates.length > 0)
+          yield* push(repository, { credential, remote, updates });
       }).pipe(
         Effect.tapError((error) =>
           Effect.logWarning(`staging cleanup failed: ${error.message}`),
         ),
         Effect.ignore,
       );
-      yield* mutation.pipe(
-        Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : unstage)),
-      );
-      const after = yield* readFrom(
-        repository,
-        changes.map(({ ref }) => ref),
-      );
-      const unmoved = changes.filter(({ ref, to }) => after.get(ref) !== to);
-      if (unmoved.length > 0)
-        return yield* new PromotionRejected({
-          reason:
-            "GitHub reported success, but these refs do not hold their new " +
-            `values: ${unmoved.map(({ ref }) => ref).join(", ")}`,
-        });
+      yield* mutation.pipe(Effect.onError(() => unstage));
     });
   return RefTransaction.of({
     apply,

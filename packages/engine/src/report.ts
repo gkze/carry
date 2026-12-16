@@ -23,7 +23,10 @@ export const Progress = Schema.Struct({
 });
 export type Progress = typeof Progress.Type;
 
-const writeJson = (file: string, value: unknown) =>
+const writeJson = (
+  file: string,
+  value: typeof Progress.Encoded | readonly (typeof Turn.Encoded)[],
+) =>
   writeFileAtomic(file, `${JSON.stringify(value, undefined, 2)}\n`).pipe(
     Effect.tapError((error) =>
       Effect.logWarning(`could not write report ${file}: ${error.message}`),

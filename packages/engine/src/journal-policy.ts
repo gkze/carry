@@ -45,7 +45,7 @@ export const parseRunMarker = (
 export const formatRunMarker = (
   config: ConfigDigest,
   journal: JournalStorage,
-) => `${JSON.stringify({ config, journal })}\n`;
+) => `${JSON.stringify({ config, journal } satisfies RunMarker)}\n`;
 
 export interface ClaimDecisionInput {
   readonly config: ConfigDigest;

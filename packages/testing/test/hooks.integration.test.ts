@@ -6,7 +6,7 @@ import path from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 
-import { git, repositoryTest } from "../src/fixture";
+import { git, repositoryTest } from "@carry/testing/fixture";
 
 /* Node's promisify overload for execFile returns a child process handle. */
 // oxlint-disable-next-line typescript/strict-void-return

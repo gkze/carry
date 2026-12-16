@@ -9,3 +9,12 @@ node_modules/
 
 # Built npm package output.
 /packages/carry/dist/
+
+# Pinned native binding sources and local build products.
+/.cache/es-git/
+/packages/es-git/native.node
+/packages/es-git/index.d.ts
+/packages/es-git/LICENSE
+/packages/es-git/target.txt
+/packages/es-git/artifacts/
+/packages/es-git/index.cjs

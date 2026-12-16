@@ -9,14 +9,14 @@
 
 import type { Context, ESTree, Variable } from "@oxlint/plugins";
 
-import { getExactConstBinding } from "./exact-bindings";
+import { getExactConstBinding } from "#src/rules/exact-bindings";
 import {
   hasLocalDefinition,
   resolveIdentifierVariable,
-} from "./scope-resolution";
-import { getStaticPropertyKey } from "./static-property";
-import type { StaticPropertyPath } from "./static-property";
-import { unwrapTransparentExpression } from "./transparent-expression";
+} from "#src/rules/scope-resolution";
+import { getStaticPropertyKey } from "#src/rules/static-property";
+import type { StaticPropertyPath } from "#src/rules/static-property";
+import { unwrapTransparentExpression } from "#src/rules/transparent-expression";
 
 export interface GlobalReference {
   /**

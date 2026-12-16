@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { Effect, Exit } from "effect";
 
-import { transcript } from "../src/transcript";
+import { transcript } from "#src/transcript";
 
 const counts = { cacheRead: 0, cacheWrite: 0, input: 1, output: 2 };
 const call = {

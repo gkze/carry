@@ -11,16 +11,16 @@
  */
 import { Effect } from "effect";
 
+import { droppableShipped, dropWithDependents } from "#src/drop-policy";
+import { StackConflict, StackRejected } from "#src/errors";
+import { applyStrip } from "#src/replay";
+import { committer, keep, runRef, workspace } from "#src/run";
+import type { RunContext } from "#src/run";
+import { checked } from "#src/steps";
 import { manifestVersion } from "@carry/domain/settlement";
 import type { Settlement, StackManifest } from "@carry/domain/settlement";
 import { setRef } from "@carry/git/refs";
 
-import { droppableShipped, dropWithDependents } from "../drop-policy";
-import { StackConflict, StackRejected } from "../errors";
-import { applyStrip } from "../replay";
-import { committer, keep, runRef, workspace } from "../run";
-import type { RunContext } from "../run";
-import { checked } from "../steps";
 import { build } from "./build";
 import type { Built } from "./build";
 import { conflictVictim } from "./drop";

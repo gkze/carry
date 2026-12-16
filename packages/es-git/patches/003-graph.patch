@@ -1,0 +1,53 @@
+--- a/src/merge.rs
++++ b/src/merge.rs
+@@ -224,8 +224,39 @@
+   pub preference: MergePreference,
+ }
+ 
++fn full_oid(value: &str) -> Result<Oid, git2::Error> {
++  if value.len() != 40 {
++    return Err(git2::Error::new(
++      git2::ErrorCode::InvalidSpec,
++      git2::ErrorClass::Object,
++      "expected a full SHA-1 object name",
++    ));
++  }
++  Oid::from_str(value)
++}
++
+ #[napi]
+ impl Repository {
++  #[napi]
++  pub fn has_commit(&self, oid: String) -> crate::Result<bool> {
++    let id = full_oid(&oid)?;
++    match self.inner.find_object(id, None) {
++      Ok(object) if object.as_commit().is_some() => Ok(true),
++      Ok(_) => Err(git2::Error::from_str("expected a commit").into()),
++      Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(false),
++      Err(e) => Err(e.into()),
++    }
++  }
++
++  #[napi]
++  pub fn graph_descendant_of(&self, commit: String, ancestor: String) -> crate::Result<bool> {
++    let child = full_oid(&commit)?;
++    let parent = full_oid(&ancestor)?;
++    self.inner.find_commit(child)?;
++    self.inner.find_commit(parent)?;
++    Ok(self.inner.graph_descendant_of(child, parent)?)
++  }
++
+   #[napi]
+   /// Find a merge base between two commits
+   ///
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -2787,6 +2787,8 @@
+  * This class corresponds to a git repository in libgit2.
+  */
+ export declare class Repository {
++  hasCommit(oid: string): boolean
++  graphDescendantOf(commit: string, ancestor: string): boolean
+   /**
+    * Creates an Annotated Commit from the given commit.
+    *

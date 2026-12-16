@@ -45,7 +45,7 @@ const fauxRuntime = () => {
 
 const setup = async (repositories: Repositories) => {
   const configure = () =>
-    Schema.decodeUnknownSync(CarryConfig)({
+    Schema.decodeSync(CarryConfig)({
       fork: { branch: "published", remote: repositories.fork },
       /* Nothing is published here, so a patch Carry cannot carry is dropped. */
       patches: [
@@ -72,7 +72,7 @@ const setup = async (repositories: Repositories) => {
         ),
         config: configure(),
         repository: repositories.checkout,
-        run: Schema.decodeUnknownSync(RunId)(run),
+        run: Schema.decodeSync(RunId)(run),
       }).pipe(Effect.provide(BunServices.layer)),
     );
 

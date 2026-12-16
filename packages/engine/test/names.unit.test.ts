@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { matchesPath, worktreeName } from "../src/names";
+import { matchesPath, worktreeName } from "#src/names";
 
 await test("worktree names and rule paths do not collide", () => {
   assert.notEqual(

@@ -5,8 +5,7 @@ import { test } from "node:test";
 import { Effect } from "effect";
 
 import { Discussions } from "@carry/engine/discussions";
-
-import { githubDiscussions } from "../src/discussions";
+import { githubDiscussions } from "@carry/github/discussions";
 
 await test("read linked public discussions without sending a token", async () => {
   const urls: string[] = [];

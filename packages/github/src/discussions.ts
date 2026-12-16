@@ -9,6 +9,7 @@ const issue = Schema.decodeUnknownEffect(
   Schema.Struct({ body: Schema.NullOr(Schema.String), title: Schema.String }),
 );
 const excerpt = 1000;
+const github = new URL("https://github.com");
 
 /** The issues API also includes pull requests. Never send fork credentials. */
 export const githubDiscussions = (
@@ -19,7 +20,7 @@ export const githubDiscussions = (
     Discussions.of({
       read: (url, subjects) =>
         Effect.gen(function* () {
-          const target = parseRemote(url, "github.com");
+          const target = parseRemote(url, github);
           const ids = linkedIssues(subjects);
           if (target === undefined || ids.length === 0)
             return {

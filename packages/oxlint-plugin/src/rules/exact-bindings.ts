@@ -6,7 +6,7 @@
 
 import type { ESTree, Variable } from "@oxlint/plugins";
 
-import { getStaticPropertyKey } from "./static-property";
+import { getStaticPropertyKey } from "#src/rules/static-property";
 
 export interface ExactConstBinding {
   readonly initializer: ESTree.Expression;

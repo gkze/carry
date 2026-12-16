@@ -1,5 +1,5 @@
 /*
- * Path confinement for the repair tools in `tools.ts`. A path is
+ * Path confinement for worktree operations and repair tools. A path is
  * resolved inside the worktree and refused if it leaves it or names `.git` in
  * any letter case at any depth. Reads may follow a symbolic link only to a
  * file inside the worktree; writes never go through one, and the final open
@@ -11,15 +11,13 @@ import path from "node:path";
 
 import { Effect, Option } from "effect";
 
-import { isMissing } from "@carry/git/repository";
+import { acceptsPath, isGitName } from "./path";
+import type { Access } from "./path";
+import { isMissing } from "./repository";
 
 export const problem = (message: string) => ({ problem: message });
 
-/** Whether a path component names Git's directory, in any letter case. */
-export const isGitName = (component: string) =>
-  component.toLowerCase() === ".git";
-
-type Access = "read" | "write";
+export { isGitName } from "./path";
 
 /** Whether a path relative to the real worktree root leaves it or names Git. */
 const escapes = (inside: string) => {
@@ -144,15 +142,18 @@ export const confine = (root: string, requested: string, access: Access) =>
     const components = relative === "" ? [] : relative.split(path.sep);
     if (
       path.isAbsolute(requested) ||
-      components[0] === ".." ||
-      components.some((component) => isGitName(component))
+      path.isAbsolute(relative) ||
+      !acceptsPath(requested.split(path.sep), access) ||
+      !acceptsPath(components, access)
     )
       return yield* Effect.fail(
         problem(`${requested} is outside the worktree`),
       );
     const realRoot = yield* resolveRoot(root);
-    /* Each path from the first component down to the target. */
-    const prefixes = components.map((_, index) =>
+    // Unlinking a leaf link removes the link itself. Never follow a parent.
+    const inspected =
+      access === "remove" ? components.slice(0, -1) : components;
+    const prefixes = inspected.map((_, index) =>
       path.join(root, ...components.slice(0, index + 1)),
     );
     yield* Effect.reduce(
@@ -165,7 +166,7 @@ export const confine = (root: string, requested: string, access: Access) =>
               // An absent component ends the walk; other errors fail closed.
               if (Option.isNone(stat)) return false;
               if (stat.value.isSymbolicLink()) {
-                if (access === "write")
+                if (access !== "read")
                   return yield* Effect.fail(
                     problem(`${requested} goes through a symbolic link`),
                   );
@@ -188,7 +189,10 @@ export const confine = (root: string, requested: string, access: Access) =>
   });
 
 /** Write a file, refusing a symbolic link that appeared since `confine`. */
-export const writeNoFollow = async (target: string, content: string) => {
+export const writeNoFollow = async (
+  target: string,
+  content: string | Uint8Array,
+) => {
   const handle = await fs.open(
     target,
     // oxlint-disable-next-line no-bitwise -- open(2) flags combine as a mask.

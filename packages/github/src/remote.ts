@@ -1,15 +1,23 @@
 /* Which GitHub repository a fork remote names. */
 import { Schema } from "effect";
 
+const segment = Schema.NonEmptyString.check(
+  Schema.makeFilter((value) => value !== "." && value !== ".."),
+);
+
 export const GitHubRepository = Schema.Struct({
-  name: Schema.NonEmptyString,
-  owner: Schema.NonEmptyString,
+  name: segment,
+  owner: segment,
 });
 export type GitHubRepository = typeof GitHubRepository.Type;
 
 const transportUrl = (...protocols: readonly string[]) =>
   Schema.URLFromString.check(
-    Schema.makeFilter(({ protocol }) => protocols.includes(protocol)),
+    // Keep credentials out of URLs that Git diagnostics may display.
+    Schema.makeFilter(
+      ({ protocol, username, password }) =>
+        protocols.includes(protocol) && username === "" && password === "",
+    ),
   );
 
 export const GitHubServer = transportUrl("https:", "http:", "file:").pipe(
@@ -20,21 +28,30 @@ export const GitHubEndpoint = transportUrl("https:", "http:");
 
 const pathPattern = /^\/?(?<owner>[\w.-]+)\/(?<name>[\w.-]+?)(?:\.git)?\/?$/u;
 
-/**
- * The owner and name in an HTTPS or SCP-style SSH URL on `host`, or `undefined`
- * when the URL is on another host or not a repository path.
- */
+/** Web remotes must match the server origin and any deployment prefix. */
+const repositoryPath = (url: string, server: URL) => {
+  const scp = /^[\w.-]+@(?<at>[^:/]+):(?<rest>.+)$/u.exec(url)?.groups;
+  if (scp !== undefined)
+    return scp["at"]?.toLowerCase() === server.hostname
+      ? scp["rest"]
+      : undefined;
+  const parsed = URL.parse(url);
+  if (parsed === null) return;
+  if (parsed.hostname !== server.hostname || /[?#]/u.test(parsed.href)) return;
+  if (parsed.protocol === "ssh:") return parsed.pathname;
+  if (parsed.origin !== server.origin || parsed.origin === "null") return;
+  const prefix = `${server.pathname.replace(/\/+$/u, "")}/`;
+  return parsed.pathname.startsWith(prefix)
+    ? parsed.pathname.slice(prefix.length)
+    : undefined;
+};
+
+/** Match HTTP(S), SSH and SCP remotes on this GitHub server. */
 export const parseRemote = (
   url: string,
-  host: string,
+  server: URL,
 ): GitHubRepository | undefined => {
-  const scp = /^[\w.-]+@(?<at>[^:/]+):(?<rest>.+)$/u.exec(url)?.groups;
-  const parsed =
-    scp === undefined && URL.canParse(url) ? new URL(url) : undefined;
-  const remoteHost = scp?.["at"] ?? parsed?.hostname;
-  const remotePath = scp?.["rest"] ?? parsed?.pathname;
-  if (remoteHost?.toLowerCase() !== host.toLowerCase()) return undefined;
-  const groups = pathPattern.exec(remotePath ?? "")?.groups;
+  const groups = pathPattern.exec(repositoryPath(url, server) ?? "")?.groups;
   return Schema.is(GitHubRepository)(groups) ? { ...groups } : undefined;
 };
 

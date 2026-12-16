@@ -19,6 +19,9 @@
     "dist"
   ],
   "type": "module",
+  "imports": {
+    "#src/schemas": "./src/schemas.ts"
+  },
   "exports": {
     "./authoring": "./dist/authoring.js",
     "./config": "./dist/config.js",
@@ -42,9 +45,9 @@
     "@effect/ai-openai": "catalog:",
     "@effect/platform-bun": "catalog:",
     "@effect/sql-sqlite-bun": "catalog:",
+    "@gkze/carry-es-git": "workspace:*",
     "diff": "catalog:",
-    "effect": "catalog:",
-    "es-git": "catalog:"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@carry/cli": "workspace:*",

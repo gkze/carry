@@ -1,0 +1,29 @@
+--- a/src/tree.rs
++++ b/src/tree.rs
+@@ -252,20 +252,12 @@
+   /// @param {string} path - Relative path to tree entry.
+   ///
+   /// @returns Tree entry.
+-  pub fn get_path(&self, this: Reference<Tree>, env: Env, path: String) -> crate::Result<Option<TreeEntry>> {
+-    let entry = this
+-      .share_with(env, |tree| {
+-        tree
+-          .inner
+-          .get_path(Path::new(&path))
+-          .map_err(crate::Error::from)
+-          .map_err(|e| e.into())
+-      })
+-      .ok()
+-      .map(|entry| TreeEntry {
+-        inner: TreeEntryInner::Tree(entry),
+-      });
+-    Ok(entry)
++  pub fn get_path(&self, path: String) -> crate::Result<Option<TreeEntry>> {
++    match self.inner.get_path(Path::new(&path)) {
++      Ok(entry) => Ok(Some(TreeEntry { inner: TreeEntryInner::Owned(entry) })),
++      Err(e) if e.code() == git2::ErrorCode::NotFound && e.class() == git2::ErrorClass::Tree => Ok(None),
++      Err(e) => Err(e.into()),
++    }
+   }
+ 
+   #[napi]

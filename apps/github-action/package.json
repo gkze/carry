@@ -4,6 +4,9 @@
   "private": true,
   "description": "Runs Carry as a GitHub Action step.",
   "type": "module",
+  "imports": {
+    "#src/report": "./src/report.ts"
+  },
   "dependencies": {
     "@carry/domain": "workspace:*",
     "@carry/engine": "workspace:*",

@@ -2,7 +2,7 @@
 /* oxlint-disable eslint/max-lines */
 import { defineConfig } from "oxlint";
 
-import { unitFilesFor } from "./test-policy.config";
+import { unitFilesFor } from "#test-policy";
 
 /*
  * Derived from the gkze/universe root policy at
@@ -70,6 +70,18 @@ export default defineConfig({
     typeCheck: false,
   },
   overrides: [
+    /*
+     * A native addon must load synchronously and export its runtime symbols
+     * through CommonJS. Resolve from the installed file after bundling.
+     */
+    {
+      files: ["packages/es-git/src/loader.ts"],
+      rules: {
+        "import/no-commonjs": "off",
+        "node/no-sync": "off",
+        "unicorn/prefer-module": "off",
+      },
+    },
     {
       env: { node: true },
       files: sourceFiles,
@@ -185,7 +197,6 @@ export default defineConfig({
         "eslint/no-template-curly-in-string": "off",
         // Integration tests exercise real filesystem and process boundaries.
         "import/max-dependencies": ["error", lifecycleLimits.dependencies],
-        "import/no-relative-parent-imports": "off",
         // Tests isolate Git from the developer's configuration.
         "node/no-process-env": "off",
         // Fixtures decode and run pure schemas synchronously; no I/O blocks.
@@ -383,8 +394,8 @@ export default defineConfig({
     "import/no-named-export": "off",
     // Consumers qualify names when the namespace communicates ownership.
     "import/no-namespace": "off",
-    // Component-local parent imports are bounded by carry/no-root-traversal.
-    "import/no-relative-parent-imports": "off",
+    // Package subpaths keep imports independent of directory depth.
+    "import/no-relative-parent-imports": "error",
     "import/prefer-default-export": "off",
     // `@interfere/landmines` recommended rules plus non-conflicting policy.
     "landmines/no-clipboard-read-text": "error",

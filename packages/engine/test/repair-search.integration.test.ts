@@ -14,9 +14,9 @@ import { Effect, Option, Stream } from "effect";
 import type { Schema } from "effect";
 import { Tool } from "effect/ai";
 
-import { searchWorktree } from "../src/repair/search/fs";
-import { searchFileByteLimit } from "../src/repair/search/types";
-import { RepairToolkit, repairHandlers } from "../src/repair/tools";
+import { searchWorktree } from "#src/repair/search/fs";
+import { searchFileByteLimit } from "#src/repair/search/types";
+import { RepairToolkit, repairHandlers } from "#src/repair/tools";
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "carry search "));
 after(() => fs.rm(root, { force: true, recursive: true }));

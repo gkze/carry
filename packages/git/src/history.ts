@@ -1,17 +1,11 @@
 /* Reading commits: messages, authorship, parents, ranges, and changes. */
+import type * as Es from "@gkze/carry-es-git";
 import { createTwoFilesPatch } from "diff";
 import { Effect, Stream } from "effect";
-import type * as Es from "es-git";
 
 import type { Sha } from "@carry/domain/identifiers";
 
-import {
-  attempt,
-  GitError,
-  isNotFoundGitError,
-  toSha,
-  toSignature,
-} from "./repository";
+import { attempt, GitError, toSha, toSignature } from "./repository";
 import type { Repository, SignatureInput } from "./repository";
 
 export type Identity = SignatureInput;
@@ -75,33 +69,30 @@ export type ParentOutcome =
   | { readonly _tag: "Root" }
   | { readonly _tag: "Merge" };
 
-const revparseOptional = (
-  repository: Repository,
-  operation: string,
-  spec: string,
-) =>
-  attempt(operation, () => repository.revparseSingle(spec)).pipe(
-    Effect.flatMap((value) => toSha(operation, value)),
-    Effect.catchIf(isNotFoundGitError, () => Effect.undefined),
-  );
-
 /**
- * Inspect a commit's parent structure in O(1): verifies the commit exists, then
- * checks `^1` and `^2` so roots, merges (including degenerate merges), and
- * repository errors are never conflated.
+ * Only an absent object is recoverable. A non-commit or read failure
+ * propagates.
  */
+export const hasCommit = (repository: Repository, id: Sha) =>
+  attempt(`check for commit ${id}`, () => repository.hasCommit(id));
+
+/** Inspect the commit header without resolving its parents as revisions. */
 export const singleParent = (
   repository: Repository,
   id: Sha,
 ): Effect.Effect<ParentOutcome, GitError> =>
   Effect.gen(function* () {
     const operation = `read the parent of ${id}`;
-    yield* attempt(operation, () => repository.getCommit(id));
-    const first = yield* revparseOptional(repository, operation, `${id}^1`);
-    if (first === undefined) return { _tag: "Root" } as const;
-    const second = yield* revparseOptional(repository, operation, `${id}^2`);
-    if (second !== undefined) return { _tag: "Merge" } as const;
-    return { _tag: "Parent", sha: first } as const;
+    const result = yield* attempt(operation, () => {
+      const found = repository.getCommit(id);
+      const count = found.parentCount();
+      if (count === 0) return { _tag: "Root" } as const;
+      if (count > 1) return { _tag: "Merge" } as const;
+      return { _tag: "Parent", sha: found.parentId(0) } as const;
+    });
+    if (result._tag !== "Parent") return result;
+    const sha = yield* toSha(operation, result.sha);
+    return { _tag: "Parent", sha } as const;
   });
 
 /** A commit's single parent; roots and merges fail with `GitError`. */
@@ -142,11 +133,12 @@ export const isAncestor = (
   ancestor: Sha,
   descendant: Sha,
 ) =>
-  attempt(`compare ${ancestor} with ${descendant}`, () =>
-    ancestor === descendant
-      ? true
-      : repository.getMergeBase(ancestor, descendant) === ancestor,
-  ).pipe(Effect.catchIf(isNotFoundGitError, () => Effect.succeed(false)));
+  attempt(
+    `compare ${ancestor} with ${descendant}`,
+    () =>
+      repository.graphDescendantOf(descendant, ancestor) ||
+      ancestor === descendant,
+  );
 
 /** Paths that differ between two commits' trees. */
 export const diffPaths = (repository: Repository, from: Sha, to: Sha) =>

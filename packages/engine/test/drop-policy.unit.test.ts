@@ -3,15 +3,14 @@ import { test } from "node:test";
 
 import { Result, Schema } from "effect";
 
+import { droppableShipped, dropWithDependents } from "#src/drop-policy";
 import { Patch } from "@carry/domain/config";
 import { PatchId } from "@carry/domain/identifiers";
 import { plan } from "@carry/domain/plan";
 import { Settlement } from "@carry/domain/settlement";
 
-import { droppableShipped, dropWithDependents } from "../src/drop-policy";
-
-const id = Schema.decodeUnknownSync(PatchId);
-const patch = Schema.decodeUnknownSync(Patch);
+const id = Schema.decodeSync(PatchId);
+const patch = Schema.decodeSync(Patch);
 const policy = (droppable: boolean) => {
   const entries = [
     patch({ branch: "p/a", droppable: true, id: "a" }),
@@ -28,7 +27,7 @@ const policy = (droppable: boolean) => {
 };
 const commit = "a".repeat(40);
 const proposal = "b".repeat(40);
-const shipped = Schema.decodeUnknownSync(Schema.Array(Settlement))([
+const shipped = Schema.decodeSync(Schema.Array(Settlement))([
   { _tag: "Accepted", commit, patch: "a", source: commit },
   {
     _tag: "Held",

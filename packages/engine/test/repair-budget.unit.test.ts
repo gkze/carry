@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { budgetStop, conversation } from "../src/repair/budget";
+import { budgetStop, conversation } from "#src/repair/budget";
 
 await test("limit the next turn using all recorded usage and fail closed on missing usage", () => {
   const usage = { input: 3, output: 2 };

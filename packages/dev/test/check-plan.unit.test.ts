@@ -9,7 +9,7 @@ import {
   testEnvironment,
   testSpec,
   typecheckSpec,
-} from "../src/check-plan";
+} from "@carry/dev/check-plan";
 
 await test("push check plan stays offline and stops at unit tests", () => {
   const steps = checkPlanSpecs({ cwd: "/repo", profile: "push" });

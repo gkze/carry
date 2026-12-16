@@ -8,9 +8,13 @@ Private, source-only Oxlint rules for Carry. The root export provides the named
 
 This package is vendored from [gkze/universe](https://github.com/gkze/universe)
 `packages/oxlint-plugin` at commit `a6443901d0b63a4762649ead1ab42668f2719e04`.
-Carry owns this copy; the copies do not sync, so port fixes deliberately. Four
+Carry owns this copy; the copies do not sync, so port fixes deliberately. Five
 local changes separate it from the source:
 
+- Source and test modules use private `#src/*` subpath imports (mapped to
+  `./src/*.ts` in `package.json`) so Node.js's native TypeScript loader can
+  execute the plugin directly alongside Bun without file extensions; tests also
+  use the workspace's `@carry/root` config paths.
 - Test filenames identify the tier. CLI tests document their real boundary.
 - The width options live in [`line-width.ts`](src/rules/line-width.ts) as one
   Effect decoder and its JSON Schema, instead of a generated codec from

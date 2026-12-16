@@ -102,6 +102,11 @@ it.
 }
 ```
 
+The published branch, patch branches and generated `carry/review/<id>` branches
+must be distinct. A branch cannot also be the directory prefix of another
+branch. Strip paths must be relative to the worktree and cannot cross symbolic
+links. Run IDs cannot contain `..` or end in `.` or `.lock`.
+
 <details>
 <summary>All configuration fields and defaults</summary>
 
@@ -284,6 +289,7 @@ apps/github-action/      GitHub Actions host, reports, credentials
 packages/carry/          Publishable @gkze/carry package (CLI + Effect API)
 packages/domain/         Effect schemas: config, plan, settlements, trailers
 packages/engine/         Durable refresh workflow, repair loop, promotion
+packages/es-git/         pinned es-git source patches and native build
 packages/git/            libgit2 (es-git) adapter
 packages/github/         GitHub remote parser and atomic updateRefs transaction
 packages/models/         Model/provider wiring (Anthropic, OpenAI, OpenCode, Radius)
@@ -309,6 +315,11 @@ bun run check        # typecheck (tsrs), lint, format check, tests
 bun run build:npm    # build @gkze/carry
 bun run format       # apply Oxfmt
 ```
+
+Source checkouts need Rust with Cargo, a C/C++ toolchain, Make, Perl, Bash,
+curl, tar and patch. Install CMake through mise. The first `bun install`
+[builds the native Git binding](packages/es-git/README.md) and caches it
+locally. Published packages use prebuilt binaries.
 
 `bun install` generates the GitHub operation codecs locally from the pinned
 Octokit schema. Run it again after changing the GraphQL documents or generator

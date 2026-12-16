@@ -6,7 +6,7 @@
  */
 import type { CreateRule, ESTree } from "@oxlint/plugins";
 
-import { getLineWidth, lineWidthSchema } from "./line-width";
+import { getLineWidth, lineWidthSchema } from "#src/rules/line-width";
 
 const compactMessageId = "compact";
 const notFoundIndex = -1;

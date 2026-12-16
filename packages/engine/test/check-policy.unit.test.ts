@@ -9,7 +9,7 @@ import {
   checkLaunch,
   withDeadline,
   timedOutStatus,
-} from "../src/check-policy";
+} from "#src/check-policy";
 
 await test("checks see only inherited and explicitly allowed variables", () => {
   const env = commandEnvironment(

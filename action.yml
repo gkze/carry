@@ -99,10 +99,10 @@ runs:
     - name: Install Carry
       shell: bash
       working-directory: ${{ github.action_path }}
-      # The GitHub adapter generates its operation schemas at install time.
+      # Build the binding and generate GitHub operation schemas at install time.
       run:
         bun install --frozen-lockfile --filter @carry/github-action --filter
-        @carry/github
+        @carry/github --filter @gkze/carry-es-git
 
     - name: Run Carry
       id: carry

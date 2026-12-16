@@ -10,17 +10,13 @@ import path from "node:path";
 
 import { Exit, Schema } from "effect";
 
+import { Progress } from "@carry/engine/report";
 import { repositoryTest, git, writePatch } from "@carry/testing/fixture";
 import type { Repositories } from "@carry/testing/fixture";
 
 import { harness, succeeded, tags } from "./harness";
 
-/** The part of a run's progress file that this file checks. */
-const decodeProgress = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({ upstreamRewritten: Schema.optionalKey(Schema.Boolean) }),
-  ),
-);
+const decodeProgress = Schema.decodeSync(Schema.fromJsonString(Progress));
 
 const setup = async (repositories: Repositories) => {
   const { configure, fork, refreshed, promoteManifest, counter } =
@@ -191,5 +187,31 @@ await repositoryTest(
     assert.ok(Exit.isFailure(result));
     assert.match(String(result.cause), /RunInterrupted/u);
     assert.equal(await fs.readFile(checkLog, "utf8"), "ran\n");
+  },
+);
+
+await repositoryTest(
+  "repeated promotion completes interrupted backup pruning",
+  async (repositories) => {
+    const { promoteManifest, checkConfig, manifest } =
+      await checked(repositories);
+    const config = { ...checkConfig, retention: { backups: 1, runs: 10 } };
+    succeeded(await promoteManifest(config, manifest));
+    const prefix = "refs/carry/backups/";
+    const older = `${prefix}000000000001-${manifest.upstream}`;
+    const newer = `${prefix}000000000002-${manifest.candidate}`;
+    const remote = (...args: string[]) => git(repositories.fork, ...args);
+    await remote("update-ref", older, manifest.upstream);
+    await remote("update-ref", newer, manifest.candidate);
+    const retry = succeeded(await promoteManifest(config, manifest));
+    assert.equal(retry._tag, "Promoted");
+    assert.equal(
+      await remote("for-each-ref", "--format=%(refname)", prefix),
+      newer,
+    );
+    assert.equal(
+      succeeded(await promoteManifest(config, manifest))._tag,
+      "AlreadyPromoted",
+    );
   },
 );

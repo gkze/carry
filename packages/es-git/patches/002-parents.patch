@@ -1,0 +1,30 @@
+--- a/src/commit.rs
++++ b/src/commit.rs
+@@ -77,6 +77,16 @@
+ 
+ #[napi]
+ impl Commit {
++  #[napi]
++  pub fn parent_count(&self) -> u32 {
++    self.inner.parent_count() as u32
++  }
++
++  #[napi]
++  pub fn parent_id(&self, index: u32) -> crate::Result<String> {
++    Ok(self.inner.parent_id(index as usize)?.to_string())
++  }
++
+   #[napi]
+   /// Get the id (SHA1) of a repository commit
+   ///
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -423,6 +423,8 @@
+ 
+ /** A class to represent a git commit. */
+ export declare class Commit {
++  parentCount(): number
++  parentId(index: number): string
+   /**
+    * Get the id (SHA1) of a repository commit
+    *

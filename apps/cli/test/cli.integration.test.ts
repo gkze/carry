@@ -9,7 +9,7 @@ import { test } from "node:test";
 
 import { Schema } from "effect";
 
-import { carry } from "../src/command";
+import { carry } from "#src/command";
 
 const longName = /^[a-z][a-z0-9-]+$/u;
 const shortAlias = /^-[A-Za-z]$/u;

@@ -3,9 +3,8 @@ import { test } from "node:test";
 
 import { Schema } from "effect";
 
+import { schemas } from "#src/schemas";
 import { StripPath } from "@carry/domain/config";
-
-import { schemas } from "../src/schemas";
 
 await test("editor schemas describe strict wire objects before defaults", () => {
   assert.partialDeepStrictEqual(schemas.manifest, {

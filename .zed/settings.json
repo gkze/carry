@@ -1,0 +1,227 @@
+// Project settings for Zed: JS/TS language servers run through Bun from the
+// workspace's node_modules (package.json / bun.lock); native language servers
+// come from mise (mise.toml / mise.lock). Formatters match hk.pkl and
+// `bun run format`.
+{
+  "format_on_save": "on",
+  "wrap_guides": [80, 100],
+  "languages": {
+    "TypeScript": {
+      "language_servers": [
+        "typescript-ls",
+        "oxlint",
+        "oxfmt",
+        "typos",
+        "harper-ls",
+        "!vtsls",
+        "!typescript-language-server",
+        "!eslint",
+        "!tailwindcss-language-server",
+        "!biome",
+        "..."
+      ],
+      "prettier": { "allowed": false },
+      "formatter": [
+        { "code_action": "source.fixAll.oxc" },
+        { "language_server": { "name": "oxfmt" } }
+      ]
+    },
+    "TSX": {
+      "language_servers": [
+        "typescript-ls",
+        "oxlint",
+        "oxfmt",
+        "typos",
+        "harper-ls",
+        "!vtsls",
+        "!typescript-language-server",
+        "!eslint",
+        "!tailwindcss-language-server",
+        "!biome",
+        "..."
+      ],
+      "prettier": { "allowed": false },
+      "formatter": [
+        { "code_action": "source.fixAll.oxc" },
+        { "language_server": { "name": "oxfmt" } }
+      ]
+    },
+    "JavaScript": {
+      "language_servers": [
+        "typescript-ls",
+        "oxlint",
+        "oxfmt",
+        "typos",
+        "harper-ls",
+        "!vtsls",
+        "!typescript-language-server",
+        "!eslint",
+        "!tailwindcss-language-server",
+        "!biome",
+        "..."
+      ],
+      "prettier": { "allowed": false },
+      "formatter": [
+        { "code_action": "source.fixAll.oxc" },
+        { "language_server": { "name": "oxfmt" } }
+      ]
+    },
+    "JSON": {
+      "language_servers": [
+        "json-language-server",
+        "oxfmt",
+        "typos",
+        "!tailwindcss-language-server",
+        "!biome",
+        "..."
+      ],
+      "prettier": { "allowed": false },
+      "formatter": { "language_server": { "name": "oxfmt" } }
+    },
+    "JSONC": {
+      "language_servers": [
+        "json-language-server",
+        "oxfmt",
+        "typos",
+        "!tailwindcss-language-server",
+        "!biome",
+        "..."
+      ],
+      "prettier": { "allowed": false },
+      "formatter": { "language_server": { "name": "oxfmt" } }
+    },
+    "Markdown": {
+      "language_servers": ["rumdl", "oxfmt", "typos", "harper-ls", "..."],
+      "prettier": { "allowed": false },
+      "formatter": { "language_server": { "name": "oxfmt" } }
+    },
+    "YAML": {
+      "language_servers": ["yaml-language-server", "oxfmt", "typos", "..."],
+      "prettier": { "allowed": false },
+      "formatter": { "language_server": { "name": "oxfmt" } }
+    },
+    "TOML": {
+      "language_servers": [
+        "tombi",
+        "typos",
+        "harper-ls",
+        "!taplo",
+        "!oxfmt",
+        "..."
+      ],
+      "formatter": { "language_server": { "name": "tombi" } }
+    },
+    "Pkl": {
+      "language_servers": ["pkl", "..."],
+      "formatter": { "language_server": { "name": "pkl" } }
+    }
+  },
+  "lsp": {
+    "typescript-ls": {
+      "binary": {
+        "path": "bun",
+        "arguments": [
+          "run",
+          "--no-install",
+          "--no-env-file",
+          "--bun",
+          "tsrs",
+          "--lsp",
+          "--stdio"
+        ]
+      }
+    },
+    "oxlint": {
+      "binary": {
+        "path": "bun",
+        "arguments": [
+          "run",
+          "--no-install",
+          "--no-env-file",
+          "--bun",
+          "oxlint",
+          "--lsp"
+        ]
+      },
+      "initialization_options": {
+        "settings": {
+          "configPath": "oxlint.config.ts",
+          "disableNestedConfig": true,
+          "typeAware": true,
+          "run": "onType",
+          "fixKind": "safe_fix"
+        }
+      }
+    },
+    "oxfmt": {
+      "binary": {
+        "path": "bun",
+        "arguments": [
+          "run",
+          "--no-install",
+          "--no-env-file",
+          "--bun",
+          "oxfmt",
+          "--lsp"
+        ]
+      },
+      "initialization_options": {
+        "settings": { "fmt.configPath": "oxfmt.config.ts" }
+      }
+    },
+    "json-language-server": {
+      "binary": {
+        "path": "bun",
+        "arguments": [
+          "run",
+          "--no-install",
+          "--no-env-file",
+          "--bun",
+          "vscode-json-language-server",
+          "--stdio"
+        ]
+      }
+    },
+    "yaml-language-server": {
+      "binary": {
+        "path": "bun",
+        "arguments": [
+          "run",
+          "--no-install",
+          "--no-env-file",
+          "--bun",
+          "yaml-language-server",
+          "--stdio"
+        ]
+      }
+    },
+    "tombi": { "binary": { "path": "tombi", "arguments": ["lsp"] } },
+    "rumdl": { "binary": { "path": "rumdl", "arguments": ["server"] } },
+    "typos": { "binary": { "path": "typos-lsp" } },
+    "harper-ls": {
+      "binary": { "path": "harper-ls", "arguments": ["--stdio"] },
+      "settings": {
+        "harper-ls": {
+          "dialect": "American",
+          "linters": {
+            "Dashes": false,
+            "DisjointPrefixes": false,
+            "EllipsisLength": false,
+            "ExpandArgument": false,
+            "ExpandConfiguration": false,
+            "ExpandDependencies": false,
+            "ExpandDirectory": false,
+            "ExpandStandardInputAndOutput": false,
+            "NumericRangeEnDash": false,
+            "OrthographicConsistency": false,
+            "SentenceCapitalization": false,
+            "Spaces": false,
+            "SpellCheck": false,
+            "SplitWords": false,
+            "UseEllipsisCharacter": false
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,13 @@
 [tools]
 bun = "1.4.4"
+cmake = "4.4.3"
+"github:tekumara/typos-lsp" = "latest"
+harper-ls = "latest"
 hk = "2.14.0"
 pkl = "0.33.1"
+rumdl = "latest"
+tombi = "latest"
+typos = "latest"
 
 [tasks.install]
 description = "Install workspace dependencies"

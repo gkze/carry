@@ -13,14 +13,14 @@
  */
 import { Context, Duration, Effect, Option, Schedule, Schema } from "effect";
 
+import { outage } from "#src/outage";
+import { committer, GitFailure, keep, workspace } from "#src/run";
+import type { RunContext } from "#src/run";
 import type { Patch } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
 import { commitTree, reset, stage } from "@carry/git/worktree";
 import type { Worktree } from "@carry/git/worktree";
 
-import { outage } from "../outage";
-import { committer, GitFailure, keep, workspace } from "../run";
-import type { RunContext } from "../run";
 import type { Opening, RepairAgent, TurnResponse } from "./agent";
 import type { Turn } from "./state";
 import {

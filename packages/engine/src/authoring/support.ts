@@ -5,19 +5,18 @@
  */
 import { Effect, Result } from "effect";
 
+import { credentialOption, Credentials } from "#src/credentials";
+import { AuthoringError } from "#src/errors";
 import type { CarryConfig, Patch } from "@carry/domain/config";
+import { branchRef as headRef } from "@carry/domain/identifiers";
 import type { PatchId } from "@carry/domain/identifiers";
 import { plan as planPatches } from "@carry/domain/plan";
 import type { Plan } from "@carry/domain/plan";
 import { fetchRef, target } from "@carry/git/refs";
 import type { Repository } from "@carry/git/repository";
 
-import { credentialOption, Credentials } from "../credentials";
-import { AuthoringError } from "../errors";
-import { headRef } from "../run";
-
-export { asGitFailure } from "../errors";
-export { patchMessage } from "../messages";
+export { asGitFailure } from "#src/errors";
+export { patchMessage } from "#src/messages";
 
 export const fail = (reason: string) =>
   Effect.fail(new AuthoringError({ reason }));

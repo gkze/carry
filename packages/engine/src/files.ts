@@ -112,8 +112,10 @@ export const stateDirectory = (repository: string, explicit?: string) =>
     : Effect.succeed(path.resolve(explicit));
 
 /** Keep databases outside the run artifacts uploaded by CI. */
+export const journalsRoot = (state: string) => path.join(state, "journals");
+
 export const journalDirectory = (state: string, run: string) =>
-  path.join(state, "journals", run);
+  path.join(journalsRoot(state), run);
 
 /** Omit the run only for the original shared journal. */
 export const journalPath = (state: string, run?: RunId) =>
@@ -122,8 +124,10 @@ export const journalPath = (state: string, run?: RunId) =>
     "journal.db",
   );
 
+export const prunedRoot = (state: string) => path.join(state, "pruned");
+
 export const prunedPath = (state: string, run: string) =>
-  path.join(state, "pruned", run);
+  path.join(prunedRoot(state), run);
 
 /** The directory holding every run's reports and manifests. */
 export const runsDirectory = (state: string) => path.join(state, "runs");
@@ -153,6 +157,10 @@ export const worktreesRoot = (state: string) => path.join(state, "worktrees");
 /** The directory holding one run's linked worktrees. */
 export const worktreesDirectory = (state: string, run: RunId) =>
   path.join(worktreesRoot(state), run);
+
+/** A linked worktree's expected location during both use and cleanup. */
+export const workspacePath = (state: string, run: RunId, purpose: string) =>
+  path.join(worktreesDirectory(state, run), purpose);
 
 /** The content-keyed check cache file inside a state directory. */
 export const checkCachePath = (state: string) =>

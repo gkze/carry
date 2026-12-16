@@ -7,7 +7,7 @@
 
 import type { Context, CreateRule, ESTree } from "@oxlint/plugins";
 
-import { getGlobalName } from "./global-methods";
+import { getGlobalName } from "#src/rules/global-methods";
 
 const forbiddenMessageId = "forbidden";
 const messages = {

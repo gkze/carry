@@ -1,6 +1,7 @@
 // Boundary parallel worktrees and replay preserve stack order.
 import assert from "node:assert/strict";
 
+import type { Command } from "@carry/domain/config";
 import { refresh } from "@carry/engine/program";
 import { repositoryTest, git, writePatch } from "@carry/testing/fixture";
 
@@ -20,7 +21,7 @@ await repositoryTest(
     });
     const { configure, refreshed, promoteManifest } = harness(repositories);
     /* A serial scheduler cannot pass the first check at this rendezvous. */
-    const rendezvous = (own: string, other: string) => [
+    const rendezvous = (own: string, other: string): readonly Command[] => [
       [
         "sh",
         "-c",

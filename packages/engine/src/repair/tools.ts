@@ -16,10 +16,10 @@ import { Effect, Schema } from "effect";
 import { Tool, Toolkit } from "effect/ai";
 import { ChildProcessSpawner } from "effect/process";
 
+import { verifyOrUnrunnable } from "#src/verify";
 import type { CheckPolicy, Command } from "@carry/domain/config";
+import { confine, isGitName, problem, writeNoFollow } from "@carry/git/confine";
 
-import { verifyOrUnrunnable } from "../verify";
-import { confine, isGitName, problem, writeNoFollow } from "./confine";
 import { searchWorktree } from "./search/fs";
 import { searchMatchLimit } from "./search/types";
 

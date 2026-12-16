@@ -1,23 +1,21 @@
-import path from "node:path";
-
 import { Effect, Schema } from "effect";
 
 import { CarryConfig } from "@carry/domain/config";
 import type { Patch } from "@carry/domain/config";
 import { ConfigDigest, PatchId, RunId, Sha } from "@carry/domain/identifiers";
 import type { Identity } from "@carry/git/history";
+import { openWorktree } from "@carry/git/linked";
 import { setRef } from "@carry/git/refs";
 import { open } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
-import { openWorktree } from "@carry/git/worktree";
 import type { Worktree } from "@carry/git/worktree";
 
-import { worktreesDirectory } from "./files";
+import { workspacePath } from "./files";
 /*
  * What every step of one refresh run shares: its payload, the inputs its
  * capture recorded, the refs it owns, and the identity it commits as.
  */
-import { worktreeName } from "./names";
+import { runRefPrefix, worktreeName } from "./names";
 
 export const RefreshPayload = Schema.Struct({
   config: CarryConfig,
@@ -61,18 +59,9 @@ export interface Attempt {
   readonly worktree: Worktree;
 }
 
-/** Refs a run owns locally; none of them is ever pushed. */
-export const runRefPrefix = (run: RunId) => `refs/carry/runs/${run}/`;
-
 /** One ref a run owns locally; none of them is ever pushed. */
 export const runRef = (run: RunId, name: string) =>
   `${runRefPrefix(run)}${name}`;
-
-/** The full local ref name for a branch. */
-export const headRef = (branch: string) => `refs/heads/${branch}`;
-
-/** The remote review branch where a gated adaptation waits. */
-export const reviewRef = (patch: PatchId) => `refs/heads/carry/review/${patch}`;
 
 /**
  * Carry's identity at a moment. Carry commits at the upstream tip's time, so
@@ -103,10 +92,7 @@ export const workspace = ({ payload }: RunContext, purpose: string, at: Sha) =>
     const repository = yield* open(payload.repository);
     const worktree = yield* openWorktree(repository, {
       at,
-      directory: path.join(
-        worktreesDirectory(payload.state, payload.run),
-        purpose,
-      ),
+      directory: workspacePath(payload.state, payload.run, purpose),
       name: worktreeName(payload.run, purpose),
     });
     return { repository, worktree };
