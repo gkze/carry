@@ -71,13 +71,52 @@ jobs:
         with:
           bun-version-file: package.json
 
-      - name: Set up OpenSSL build tools
+      - name: Set up Windows build tools
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           choco install nasm strawberryperl --yes --no-progress
           "C:\Program Files\NASM" >> $env:GITHUB_PATH
           "C:\Strawberry\perl\bin" >> $env:GITHUB_PATH
+
+          # The locked cmake-rs predates the VS 2026 runner images.
+          "CMAKE_GENERATOR=Visual Studio 18 2026" >> $env:GITHUB_ENV
+
+      - name: Set up Alpine on the native CPU
+        if: endsWith(matrix.target, '-musl')
+        id: alpine
+        uses: jirutka/setup-alpine@ae3b3ddba35054804fc4a3507b519fa7e8152050 # v1.4.1
+        with:
+          branch: v3.23
+          mirror-url: https://dl-cdn.alpinelinux.org/alpine
+          arch: ${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
+          apk-tools-url: >-
+            ${{ runner.arch == 'ARM64'
+              && 'https://gitlab.alpinelinux.org/api/v4/projects/5/packages/generic/v2.14.10/aarch64/apk.static#!sha256!e471d35aa221d031abe9b6288aede12a8e9f1a398954e5a2e1d1bce1727b4ef4'
+              || 'https://gitlab.alpinelinux.org/api/v4/projects/5/packages/generic/v2.14.10/x86_64/apk.static#!sha256!34bb1a96f0258982377a289392d4ea9f3f4b767a4bb5806b1b87179b79ad8a1c' }}
+          packages:
+            bash build-base ca-certificates cargo cmake curl linux-headers patch
+            perl pkgconf python3 rust tar
+
+      - name: Install the locked musl build of Bun
+        if: endsWith(matrix.target, '-musl')
+        shell: bash
+        env:
+          ALPINE_ROOT: ${{ steps.alpine.outputs.root-path }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          bun -e '
+            const [bun] = Bun.TOML.parse(await Bun.file("mise.lock").text()).tools.bun;
+            const { url, checksum } = bun["platforms." + process.env.TARGET];
+            if (bun.version !== Bun.version) throw Error("Bun version mismatch");
+            const data = await (await fetch(url)).arrayBuffer();
+            if ("sha256:" + new Bun.CryptoHasher("sha256").update(data).digest("hex") !== checksum)
+              throw Error("Bun checksum mismatch");
+            await Bun.write(process.env.RUNNER_TEMP + "/bun.zip", data);
+          '
+          unzip -j "$RUNNER_TEMP/bun.zip" '*/bun' -d "$RUNNER_TEMP/musl"
+          sudo install -m755 "$RUNNER_TEMP/musl/bun" "$ALPINE_ROOT/usr/bin/bun"
 
       - name: Build and load native module
         shell: bash
@@ -87,11 +126,7 @@ jobs:
           set -euo pipefail
           build='cd packages/es-git && bash build.sh && bun -e "require(\"./index.cjs\")"'
           if [[ "$TARGET" == *-musl ]]; then
-            docker run --rm --user 0:0 --entrypoint /bin/sh -v "$PWD:/work" -w /work \
-              "oven/bun:$(bun --version)-alpine" -ec "
-                apk add --no-cache patch curl bash tar build-base cmake perl cargo rust linux-headers python3 pkgconf
-                $build
-              "
+            alpine.sh -ec "$build"
           else
             bash -ec "$build"
           fi
