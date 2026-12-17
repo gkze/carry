@@ -6,7 +6,11 @@
 import { Schema } from "effect";
 
 import { Sha } from "@carry/domain/identifiers";
-import { RepairFailure, RepairRequest } from "@carry/domain/repair";
+import {
+  RepairFailure,
+  RepairRequest,
+  VerificationFailed,
+} from "@carry/domain/repair";
 
 /** A patch whose current revision failed, waiting for a repair. */
 export const NeedsRepair = Schema.TaggedStruct("NeedsRepair", {
@@ -19,7 +23,18 @@ export const NeedsRepair = Schema.TaggedStruct("NeedsRepair", {
 });
 export type NeedsRepair = typeof NeedsRepair.Type;
 
-/** A turn's outcome; only `working` continues the repair. */
+/** A submission's verdict, journaled before another model turn. */
+export const Adoption = Schema.Union([
+  Schema.TaggedStruct("Adopted", {
+    commit: Sha,
+    review: Schema.optionalKey(Schema.String),
+  }),
+  Schema.TaggedStruct("Rejected", { reason: Schema.String }),
+  VerificationFailed,
+]);
+export type Adoption = typeof Adoption.Type;
+
+/** A finished turn submits its snapshot for verification. */
 export const TurnState = Schema.Literals([
   "working",
   "finished",

@@ -9,21 +9,22 @@
 
 **Keep a fork's patch stack cleanly applied to its upstream.**
 
-Carry replays each patch onto the latest upstream in dependency order, verifies
-it, hands broken patches to a confined repair agent, and publishes the resulting
-stack through a separate, zero-trust, leased atomic promotion.
+Carry rebuilds a fork from the latest upstream and the patches you maintain. It
+checks each patch on its dependencies, optionally asks an agent to repair
+failures, and checks the combined stack before a separate job publishes it.
 
-See [docs/architecture.md](docs/architecture.md) for the full design, decisions,
-and non-goals.
+[How it works](#how-it-works) · [Quick start](#quick-start) ·
+[Hosted checks](#opt-in-workflow-checks) · [Architecture](docs/architecture.md)
+· [Troubleshooting](docs/troubleshooting.md)
 
 ---
 
 ## Why Carry
 
 - **Zero-trust two-job separation:** `refresh` runs untrusted repository checks
-  and repair agents with a read-only token; `promote` runs no repository code,
-  re-derives every commit from upstream + patch branches, and holds the only
-  write token.
+  and repair agents with read-only fork access; `promote` runs no repository
+  code, re-derives every commit from upstream + patch branches, and holds the
+  only publication token.
 - **Atomic, leased GitHub promotion:** Stages objects under
   `refs/carry/staging/<run>/*` and moves every ref in one GraphQL `updateRefs`
   mutation with `beforeOid` leases (fails closed unless
@@ -41,6 +42,22 @@ and non-goals.
 
 ## How it works
 
+**Refresh proposes a commit. Promotion updates Git refs. Your fork releases the
+product.** A green refresh does not guarantee that a later release build will
+pass. Bring the checks that matter into refresh.
+
+```mermaid
+flowchart TD
+    Inputs["Upstream + patch branches + control config"] --> Settle["Replay and verify each patch"]
+    Settle -->|All required patches can ship| Stack["Assemble and check the stack"]
+    Settle -->|Required patch cannot ship| Stop["Stop before promotion"]
+    Stack -->|No passing stack| Stop
+    Stack -->|Pass| Candidate["Apply configured strip paths and write candidate"]
+    Candidate --> Promote["Promote from a trusted checkout"]
+    Promote -->|Refs updated| Published["Published branch"]
+    Published -.-> Release["Optional fork release"]
+```
+
 ### Branches
 
 | Branch           | Holds                                                    | Moved by               |
@@ -49,9 +66,23 @@ and non-goals.
 | One per patch    | Upstream, the patch's dependencies, and one patch commit | People, then promotion |
 | Published        | Upstream plus every shipped patch, in dependency order   | Promotion only         |
 
+In the [example configuration](#quick-start), the picker requires the theme.
+Carry verifies the picker on top of the theme, not on top of every other patch.
+The control branch supplies instructions, not product commits.
+
+```mermaid
+flowchart LR
+    U["Upstream tip"] --> T["theme patch"]
+    T --> P["theme-picker patch"]
+    U --> S1["Replayed theme"]
+    S1 --> S2["Replayed picker"]
+    S2 --> B["carry/published"]
+    C["Control: main"] -.->|Defines order and checks| S1
+```
+
 Every patch commit carries a `Patch-Id: <id>` trailer; stack commits also carry
 `Patch-Source: <sha>`. The published branch is rebuilt from upstream on every
-run, so it never needs a merge and a failed run leaves it untouched.
+run. A failed refresh leaves the published branch untouched.
 
 ### Settlements
 
@@ -60,7 +91,7 @@ run, so it never needs a merge and a failed run leaves it untouched.
 | `Accepted` | Current revision applied and passed its checks.                                      |
 | `Adapted`  | Repair engine adapted the current revision and Carry re-checked it.                  |
 | `Held`     | Previously published revision ships instead; review-gated adaptations wait on a ref. |
-| `Dropped`  | A `droppable` patch (or one depending on it) is left out.                            |
+| `Dropped`  | A droppable patch is omitted. A required dependent blocks the run.                   |
 | `Subsumed` | Changes are already in the base; no commit is emitted and dependents keep building.  |
 
 Adaptations wait on `carry/review/<id>` instead of shipping when a patch is
@@ -72,6 +103,19 @@ it.
 ## Quick start
 
 ### 1. Configure `.carry/config.json` (on your control branch)
+
+Start with a fork whose `origin` points to the fork, not upstream. Replace the
+sample URL, branches, patch IDs and commands with your own. Run
+`bunx @gkze/carry plan` to inspect the dependency order. Before refresh, push
+each patch branch with its own `Patch-Id` commit to the fork.
+
+Choose where a failure should be handled:
+
+| Scope        | Use it for                                             | If verification fails                                                  |
+| ------------ | ------------------------------------------------------ | ---------------------------------------------------------------------- |
+| One patch    | A regression the patch owns, such as rendering a theme | Try configured repair, then the published revision, then drop or stop. |
+| Whole stack  | Integration, compilation and release budgets           | Try eligible omissions and recheck, or stop before promotion.          |
+| Fork release | Signing, packaging and publishing                      | Handle in the fork. Carry does not repair a downstream release.        |
 
 ```json
 {
@@ -110,31 +154,33 @@ links. Run IDs cannot contain `..` or end in `.` or `.lock`.
 <details>
 <summary>All configuration fields and defaults</summary>
 
-| Field                      | Default  | Meaning                                                                            |
-| -------------------------- | -------- | ---------------------------------------------------------------------------------- |
-| `patches[].requires`       | `[]`     | Patches this one is built on.                                                      |
-| `patches[].droppable`      | `false`  | May be left out when it cannot ship.                                               |
-| `patches[].sensitive`      | `false`  | Adapted revisions are proposed on `carry/review/<id>`, never shipped.              |
-| `patches[].verify`         | `[]`     | Checks for the patch alone (argument vectors; no shell).                           |
-| `patches[].description`    | none     | Patch intent supplied to repair agents.                                            |
-| `verify`                   | `[]`     | Checks for the assembled stack.                                                    |
-| `checks.environment`       | `[]`     | Extra env vars passed to checks beyond `PATH`, `HOME`, locale, tmp.                |
-| `checks.timeoutMinutes`    | `30`     | Max minutes per check or regeneration command.                                     |
-| `regenerate[]`             | `[]`     | `{paths, command}` rebuilt instead of merged (e.g. lockfiles).                     |
-| `strip[]`                  | `[]`     | Paths/dirs removed from the published tip after checks (e.g. `.github/workflows`). |
-| `retention.runs`           | `10`     | Local runs (refs, worktrees, run dirs) kept.                                       |
-| `retention.backups`        | `30`     | Remote `refs/carry/backups/*` refs kept.                                           |
-| `upstream.authenticate`    | `false`  | Send forge token when fetching upstream too.                                       |
-| `repair.model`             | none     | `<provider>/<model>` (`anthropic`, `openai`; Pi also adds `opencode`, `radius`).   |
-| `repair.harness`           | `effect` | Repair runtime: `effect` (Effect AI) or `pi` (optional dependency).                |
-| `concurrency`              | `1`      | Maximum number of independent patches settling together.                           |
-| `checks.sandbox`           | off      | Set to `"bubblewrap"` for isolated Linux checks and regeneration.                  |
-| `repair.maxTokens`         | off      | Stop before the next turn at this many reported input and output tokens.           |
-| `repair.cost`              | off      | Set `maxUsd`, `inputUsdPerMillion` and `outputUsdPerMillion` together.             |
-| `repair.maxHistoryChars`   | off      | Restart a long transcript with the opening request and recent notes.               |
-| `repair.priorRuns`         | off      | Include outcomes from up to three recent local manifests.                          |
-| `repair.githubDiscussions` | off      | Read public issues and PRs linked from relevant upstream commits.                  |
-| `repair.maxTurns`          | `30`     | Max model turns per repair.                                                        |
+| Field                        | Default  | Meaning                                                                            |
+| ---------------------------- | -------- | ---------------------------------------------------------------------------------- |
+| `patches[].requires`         | `[]`     | Patches this one is built on.                                                      |
+| `patches[].droppable`        | `false`  | May be left out when it cannot ship.                                               |
+| `patches[].sensitive`        | `false`  | Adapted revisions are proposed on `carry/review/<id>`, never shipped.              |
+| `patches[].verify`           | `[]`     | Checks for the patch alone (argument vectors; no shell).                           |
+| `patches[].description`      | none     | Patch intent supplied to repair agents.                                            |
+| `verify`                     | `[]`     | Checks for the assembled stack.                                                    |
+| `patches[].workflows.verify` | off      | Nonempty list of hosted workflow filenames for a patch.                            |
+| `workflows.verify`           | off      | Nonempty list of hosted workflow filenames for the assembled stack.                |
+| `checks.environment`         | `[]`     | Extra env vars passed to checks beyond `PATH`, `HOME`, locale, tmp.                |
+| `checks.timeoutMinutes`      | `30`     | Max minutes per check or regeneration command.                                     |
+| `regenerate[]`               | `[]`     | `{paths, command}` rebuilt instead of merged (e.g. lockfiles).                     |
+| `strip[]`                    | `[]`     | Paths/dirs removed from the published tip after checks (e.g. `.github/workflows`). |
+| `retention.runs`             | `10`     | Local runs (refs, worktrees, run dirs) kept.                                       |
+| `retention.backups`          | `30`     | Remote `refs/carry/backups/*` refs kept.                                           |
+| `upstream.authenticate`      | `false`  | Send forge token when fetching upstream too.                                       |
+| `repair.model`               | none     | `<provider>/<model>` (`anthropic`, `openai`; Pi also adds `opencode`, `radius`).   |
+| `repair.harness`             | `effect` | Repair runtime: `effect` (Effect AI) or `pi` (optional dependency).                |
+| `concurrency`                | `1`      | Maximum number of independent patches settling together.                           |
+| `checks.sandbox`             | off      | Set to `"bubblewrap"` for isolated Linux checks and regeneration.                  |
+| `repair.maxTokens`           | off      | Stop before the next turn at this many reported input and output tokens.           |
+| `repair.cost`                | off      | Set `maxUsd`, `inputUsdPerMillion` and `outputUsdPerMillion` together.             |
+| `repair.maxHistoryChars`     | off      | Restart a long transcript with the opening request and recent notes.               |
+| `repair.priorRuns`           | off      | Include outcomes from up to three recent local manifests.                          |
+| `repair.githubDiscussions`   | off      | Read public issues and PRs linked from relevant upstream commits.                  |
+| `repair.maxTurns`            | `30`     | Max model turns per repair.                                                        |
 
 Carry rejects unknown keys. Keep forge tokens and model keys out of
 `checks.environment`. Each provider reads its own key from `ANTHROPIC_API_KEY`,
@@ -153,44 +199,67 @@ failed requests. Use provider controls for a hard spending limit.
 
 </details>
 
+#### Opt-in workflow checks
+
+Follow the [hosted verification walkthrough](docs/hosted-verification.md) for a
+sandbox refresh and a separate, trusted promotion. If you only need local
+commands, skip to [GitHub Actions](#2-github-actions).
+
+Run `carry workflows list` to list files on the configured GitHub.com upstream
+branch. This lists files, not dispatch eligibility. Add the following field
+inside a patch to check its revision, or at the top level to check the assembled
+stack before stripping paths:
+
+```json
+{ "workflows": { "verify": ["ci.yml", "rust.yaml"] } }
+```
+
+Local commands run first. A failed patch workflow supplies its run URL and
+bounded failed-job output to normal repair and fallback. A repaired revision
+must pass again. Stack failures use the existing drop-or-reject policy, not
+patch repair. Select a workflow at both levels if you need both guarantees.
+
+Run hosted verification from a separate private GitHub.com repository that is
+not a fork. On its refresh step set `CARRY_WORKFLOW_REPOSITORY` to
+`${{ github.repository }}` and `CARRY_WORKFLOW_TOKEN` to `${{ github.token }}`.
+Grant that job Actions and Contents write access **only in the sandbox**. Use
+separate read-only credentials for the fork. Both the fork remote and upstream
+must identify GitHub.com repositories. Ordinary local refresh without the
+sandbox token cannot run hosted checks.
+
+Carry checks the token's Actions bot identity and sandbox metadata before
+staging. A PAT or another app would allow unselected push workflows to run.
+GitHub documents
+[which events the built-in token suppresses](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+The sandbox receives unpublished history. Keep it free of privileged runners,
+deployment credentials, automatic downstream jobs and secrets available to
+candidate workflows. Each selected workflow must support `workflow_dispatch` on
+the sandbox default branch and candidate without required inputs and must check
+out the dispatched ref. Preinstall the workflow definitions there: GitHub may
+refuse changes to workflow files with the built-in token.
+
+Carry stages a unique `carry/verify/` branch per check, records its run ID in
+the run journal, and checks the branch, workflow, event and SHA. Completed
+passes, failures and definitive dispatch rejections attempt leased cleanup. On
+interruption, preserve the journal and resume the same run. If dispatch is
+uncertain, Carry looks for a unique matching run instead of submitting again. A
+rejected dispatch needs a new run after correction. Inspect abandoned refs
+before removing them. The check timeout applies separately to each workflow.
+Programmatic callers supply a `verifier` to `refresh`; missing verifiers stop
+configured checks rather than skipping them.
+
 ### 2. GitHub Actions
 
-Carry's repository root is a composite action — pin a commit SHA (recommended)
-or a major tag (`gkze/carry@v0`). See
-[`examples/github/carry.yml`](examples/github/carry.yml) for the complete
-two-job nightly workflow:
+For **local command checks**, copy
+[the nightly workflow](examples/github/carry.yml) to
+`.github/workflows/carry.yml` on the fork's control branch. Pin both Carry steps
+to the same reviewed commit. Configure `CARRY_PUSH_TOKEN` for promotion only.
+The example checks out the fork twice, with persisted credentials disabled.
+Refresh uploads the run directory. Promotion downloads it into a fresh job and
+verifies the manifest and transfer before moving refs.
 
-```yaml
-refresh:
-  outputs: { run: "${{ steps.refresh.outputs.run }}" }
-  steps:
-    - uses: actions/checkout@<sha>
-      with: { fetch-depth: 0, persist-credentials: false }
-    - id: refresh
-      uses: gkze/carry@v0
-      with: { command: refresh, state: "${{ runner.temp }}/carry" }
-    - uses: actions/upload-artifact@<sha>
-      if: always()
-      with: { name: carry-run, path: "${{ runner.temp }}/carry/runs/" }
-
-promote:
-  needs: refresh
-  steps:
-    - uses: actions/checkout@<sha>
-      with: { fetch-depth: 0, persist-credentials: false }
-    - uses: actions/download-artifact@<sha>
-      with: { name: carry-run, path: "${{ runner.temp }}/carry-run" }
-    - uses: gkze/carry@v0
-      with:
-        command: promote
-        manifest: >-
-          ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run
-          }}/manifest.json
-        transfer: >-
-          ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run
-          }}/transfer.git
-        token: ${{ secrets.CARRY_PUSH_TOKEN }}
-```
+This workflow does not grant sandbox write access. Do not add a fork write token
+to refresh to enable [hosted verification](docs/hosted-verification.md).
 
 Refresh emits step summaries, annotations, and outputs (`candidate`, `manifest`,
 `transfer`, `run`, `adapted`, `held`, `dropped`, `subsumed`). Promotion outputs
@@ -207,7 +276,10 @@ successful refresh. Only that job needs `issues: write`.
 ```sh
 bunx @gkze/carry plan
 bunx @gkze/carry refresh -r nightly-1
-bunx @gkze/carry promote -m .git/carry/runs/nightly-1/manifest.json
+# In a separate trusted checkout, after transferring the run directory:
+bunx @gkze/carry promote --require-atomic \
+  -m /handoff/nightly-1/manifest.json -t /handoff/nightly-1/transfer.git
+# Back in the refresh checkout:
 bunx @gkze/carry prune -k 5
 
 bunx @gkze/carry patch new theme      # branch on upstream and dependencies
@@ -220,10 +292,11 @@ Pruning removes each expired run’s database, refs, reports and worktrees. Use 
 fresh run ID after pruning. Carry keeps the original shared database for
 recovery of pre-upgrade runs.
 
-Every flag supports both long and short forms (`-C`/`--repository`,
-`-c`/`--config`, `-s`/`--state`, `-r`/`--run`, `-m`/`--manifest`,
-`-a`/`--require-atomic`, `-t`/`--transfer`, `-k`/`--keep`). Set `CARRY_TOKEN`
-for authenticated fetches and atomic GitHub promotion.
+Common flags include `-C`/`--repository`, `-c`/`--config`, `-s`/`--state`,
+`-r`/`--run`, `-m`/`--manifest`, `-a`/`--require-atomic`, `-t`/`--transfer`, and
+`-k`/`--keep`. Scope `CARRY_TOKEN` to each process. Use read-only access during
+refresh and a fork write token only during promotion. Unlike the Action, the CLI
+requires `--require-atomic` to refuse a non-atomic fallback.
 
 ### 4. Programmatic API (Effect / TypeScript)
 
@@ -240,42 +313,69 @@ The npm build generates `@gkze/carry/config.schema.json` and
 files. Associate `.carry/config.json` with the config schema in your editor
 settings. An inline `$schema` property would fail strict decoding.
 
-The program API expects decoded values. Use `loadConfig` and `loadManifest` for
-files and decode external identifiers before calling the engine.
+These are **separate entry points** for a local-check configuration. Use the
+same reviewed config in both jobs. The examples use Bun, Effect and
+`@effect/platform-bun`. Decode file inputs with `loadConfig` and `loadManifest`.
+
+**Refresh job.** Set `CARRY_RUN` to a new run identity or the identity of an
+interrupted local run. Supply only a read token. Transfer the directory
+containing the returned manifest and bare repository, not the entire checkout.
 
 ```ts
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { RunId } from "@gkze/carry/config";
 import { loadConfig } from "@gkze/carry/files";
-import { selectTransaction } from "@gkze/carry/github";
-import { fromToken, publish, refresh } from "@gkze/carry/program";
+import { fromToken, refresh } from "@gkze/carry/program";
 import { Config, Effect, Schema } from "effect";
 
-const program = Effect.gen(function* () {
-  const token = yield* Config.Redacted("CARRY_TOKEN");
-  const credentials = fromToken(token);
-  const loaded = yield* loadConfig(".carry/config.json");
-  const refreshed = yield* refresh({
-    config: loaded.config,
-    credentials,
+const job = Effect.gen(function* () {
+  const { config } = yield* loadConfig(".carry/config.json");
+  const run = yield* Schema.decodeEffect(RunId)(
+    yield* Config.String("CARRY_RUN"),
+  );
+  return yield* refresh({
+    config,
+    credentials: fromToken(yield* Config.Redacted("FORK_READ_TOKEN")),
     repository: ".",
-    run: Schema.decodeUnknownSync(RunId)("nightly-1"),
+    run,
   });
+});
+const { file, transfer } = await Effect.runPromise(
+  job.pipe(Effect.provide(BunServices.layer)),
+);
+console.log(file, transfer);
+```
+
+**Promotion job.** Start in a clean, trusted control checkout. Mount the
+transferred run directory at `/handoff`. Do not execute code from it.
+
+```ts
+import * as BunServices from "@effect/platform-bun/BunServices";
+import { loadConfig, loadManifest } from "@gkze/carry/files";
+import { selectTransaction } from "@gkze/carry/github";
+import { fromToken, publish } from "@gkze/carry/program";
+import { Config, Effect } from "effect";
+
+const job = Effect.gen(function* () {
+  const loaded = yield* loadConfig(".carry/config.json");
+  const manifest = yield* loadManifest("/handoff/manifest.json");
+  const token = yield* Config.Redacted("CARRY_PUSH_TOKEN");
   const transaction = yield* selectTransaction({
     endpoint: "https://api.github.com/graphql",
     remote: loaded.config.fork.remote,
     repository: ".",
     requireAtomic: true,
-    run: refreshed.manifest.run,
+    run: manifest.run,
     serverUrl: "https://github.com",
     token,
   });
   return yield* publish(
-    { ...loaded, manifest: refreshed.manifest, repository: "." },
+    { ...loaded, manifest, repository: ".", transfer: "/handoff/transfer.git" },
     transaction,
-    credentials,
+    fromToken(token),
   );
-}).pipe(Effect.provide(BunServices.layer));
+});
+await Effect.runPromise(job.pipe(Effect.provide(BunServices.layer)));
 ```
 
 ---

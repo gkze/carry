@@ -49,7 +49,7 @@ export const formatRunMarker = (
 
 export interface ClaimDecisionInput {
   readonly config: ConfigDigest;
-  readonly existing: RunMarker | undefined;
+  readonly existing: RunMarker | "unmarked" | undefined;
   readonly pruned: boolean;
   readonly run: string;
 }
@@ -69,6 +69,13 @@ export const evaluateClaim = (input: ClaimDecisionInput): ClaimDecision => {
     return {
       _tag: "Refuse",
       reason: `run ${input.run} was already pruned; choose a new run identity`,
+    };
+  if (input.existing === "unmarked")
+    return {
+      _tag: "Refuse",
+      reason:
+        `run ${input.run}: missing configuration marker for existing state; ` +
+        "choose a new run identity",
     };
   if (input.existing !== undefined)
     return input.existing.config === input.config

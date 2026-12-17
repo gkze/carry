@@ -4,19 +4,20 @@
  */
 
 import { Console, Effect, Layer, Option } from "effect";
-import { Command, Flag } from "effect/cli";
+import { Command } from "effect/cli";
 
-import { RunId } from "@carry/domain/identifiers";
 import { loadConfig, stateDirectory } from "@carry/engine/files";
 import { refresh } from "@carry/engine/program";
 import { readProgress } from "@carry/engine/report";
 import { githubDiscussions } from "@carry/github/discussions";
+import { githubWorkflow } from "@carry/github/workflows";
 import { repairAgent } from "@carry/models/agent";
 
 import {
   config,
   configFile,
   credentials,
+  runIdentity,
   repository,
   state,
   stateOption,
@@ -25,21 +26,13 @@ import { describeManifest, describeSettlement } from "./render";
 
 export const refreshCommand = Command.make(
   "refresh",
-  {
-    config,
-    repository,
-    run: Flag.String("run").pipe(
-      Flag.withAlias("r"),
-      Flag.withSchema(RunId),
-      Flag.withDescription("The run identity; reusing it resumes that run."),
-    ),
-    state,
-  },
+  { config, repository, run: runIdentity, state },
   (options) =>
     Effect.gen(function* () {
       const loaded = yield* loadConfig(configFile(options));
       const result = yield* refresh({
         config: loaded.config,
+        verifier: githubWorkflow,
         ...(loaded.config.repair === undefined
           ? {}
           : {

@@ -2,8 +2,7 @@
  * Promotion publishes a refreshed stack. It trusts nothing the refresh wrote:
  * the manifest is re-checked against the plan and the configuration, every
  * commit it publishes is re-derived from inputs promotion fetches itself (see
- * `derive.ts`), and the remote is re-read before one ref transaction moves
- * every ref.
+ * `derive.ts`), and the remote is re-read before publication.
  *
  * A replaced published tip is kept under `refs/carry/backups/`, named so the
  * newest sort last; backups beyond the configured retention are deleted in the
@@ -11,7 +10,12 @@
  */
 import { Effect } from "effect";
 
-import { asGitFailure, ForkAdvanced, InvalidManifest } from "#src/errors";
+import {
+  asGitFailure,
+  ForkAdvanced,
+  InvalidManifest,
+  PromotionRejected,
+} from "#src/errors";
 import { RefTransaction } from "#src/transaction";
 import type { Guarantee, RefChange } from "#src/transaction";
 import { branchRef } from "@carry/domain/identifiers";
@@ -25,9 +29,11 @@ import type { PromoteInput } from "./inputs";
 import {
   backupPrefix,
   backupRef,
+  directBackup,
   expiredBackups,
   plannedChanges,
   refTargets,
+  transitionChanges,
 } from "./refs";
 
 export type { PromoteInput } from "./inputs";
@@ -57,6 +63,37 @@ const checkPublished = (
         }),
       );
 
+const replacement = (
+  repository: Parameters<typeof readCommit>[0],
+  candidate: Sha,
+  previous: Sha | undefined,
+) =>
+  Effect.gen(function* () {
+    if (previous === undefined || previous === candidate) return;
+    const prior = yield* readCommit(repository, previous);
+    return {
+      ref: backupRef(previous, prior.committer.timestamp),
+      to: previous,
+    };
+  });
+
+/** Confirm the predecessor before a checked push can move publication. */
+const recordTransition = (
+  { prefix, marker }: { readonly prefix: string; readonly marker: string },
+  to: Sha,
+  transitions: ReadonlyMap<string, Sha>,
+) =>
+  Effect.gen(function* () {
+    const transaction = yield* RefTransaction;
+    const prepare = transitionChanges({ marker, prefix }, to, transitions);
+    if (prepare.length > 0) yield* transaction.apply(prepare);
+    const confirmed = yield* transaction.list(prefix);
+    if (confirmed.get(marker) !== to)
+      return yield* new PromotionRejected({
+        reason: "could not confirm publication transition",
+      });
+  });
+
 /**
  * Publish `manifest`. The published branch must be where the refresh found it
  * or already at the candidate; refs already at their target are left alone, so
@@ -71,12 +108,27 @@ export const promote = (input: PromoteInput & { readonly state: string }) =>
     yield* checkPublished(manifest, fetched.published);
     const transaction = yield* RefTransaction;
     const existing = yield* transaction.list(backupPrefix);
+    // Both lists use the same transaction scratch refs: read them serially.
+    const branchKey = encodeURIComponent(config.fork.branch);
+    const prefix = `refs/carry/transitions/${branchKey}/`;
+    const marker = `${prefix}${manifest.candidate}`;
+    const transitions =
+      transaction.guarantee === "checked"
+        ? yield* transaction.list(prefix)
+        : undefined;
+    const recorded = transitions?.get(marker);
+    const retry = fetched.published === manifest.candidate;
+    const previous =
+      transitions === undefined
+        ? manifest.previous
+        : directBackup(manifest, fetched.published, recorded);
     if (
-      transaction.guarantee === "atomic" &&
-      fetched.published === manifest.candidate &&
-      manifest.previous !== undefined &&
-      manifest.previous !== manifest.candidate &&
-      ![...existing.values()].includes(manifest.previous)
+      previous === false ||
+      (transitions === undefined &&
+        retry &&
+        previous !== undefined &&
+        previous !== manifest.candidate &&
+        ![...existing.values()].includes(previous))
     )
       return yield* new InvalidManifest({
         reason:
@@ -84,22 +136,26 @@ export const promote = (input: PromoteInput & { readonly state: string }) =>
           "by the remote",
       });
     yield* deriveCandidate(repository, input.state, { ...input, fetched });
-    /* A stack that reproduces the published one replaces nothing. */
-    const backup =
-      manifest.previous === undefined ||
-      manifest.previous === manifest.candidate
-        ? undefined
-        : backupRef(
-            manifest.previous,
-            (yield* readCommit(repository, manifest.previous)).committer
-              .timestamp,
-          );
+    const backup = yield* replacement(repository, manifest.candidate, previous);
     const targets = refTargets(input, backup);
     const current = yield* transaction.read(targets.map(({ ref }) => ref));
-    yield* checkPublished(manifest, current.get(published));
+    // Do not carry evidence from one publication into another.
+    if (current.get(published) !== fetched.published)
+      return yield* new PromotionRejected({
+        reason: "published branch moved during promotion",
+      });
+
+    if (transitions !== undefined && !retry)
+      yield* recordTransition(
+        { marker, prefix },
+        fetched.published ?? manifest.candidate,
+        transitions,
+      );
     const refs = [
       ...plannedChanges(targets, current),
-      ...expiredBackups(existing, backup, config.retention.backups),
+      ...(transitions !== undefined && retry && recorded === undefined
+        ? []
+        : expiredBackups(existing, backup?.ref, config.retention.backups)),
     ];
     if (refs.length === 0)
       return {

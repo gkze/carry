@@ -10,7 +10,8 @@
     "./plan": "./src/plan.ts",
     "./repair": "./src/repair.ts",
     "./settlement": "./src/settlement.ts",
-    "./trailers": "./src/trailers.ts"
+    "./trailers": "./src/trailers.ts",
+    "./workflows": "./src/workflows.ts"
   },
   "dependencies": {
     "effect": "catalog:"

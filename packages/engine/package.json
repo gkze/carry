@@ -22,7 +22,9 @@
     "./report": "./src/report.ts",
     "./runtime": "./src/runtime.ts",
     "./transaction": "./src/transaction.ts",
-    "./transfer": "./src/transfer.ts"
+    "./transfer": "./src/transfer.ts",
+    "./workflow-policy": "./src/workflow-policy.ts",
+    "./workflows": "./src/workflows.ts"
   },
   "dependencies": {
     "@carry/domain": "workspace:*",

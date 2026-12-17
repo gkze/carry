@@ -74,14 +74,20 @@ const checkRoots = (state: string) =>
     { concurrency: fsConcurrency, discard: true },
   );
 
-/** Only absence permits a new claim. Only a valid claim permits pruning. */
+/** Only valid markers permit pruning. Inspect unclaimed state first. */
 const inspectRun = (state: string, name: RunId) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const directory = yield* fs.lstat(runDirectory(state, name));
+    const directory = yield* fs
+      .lstat(runDirectory(state, name))
+      .pipe(Effect.catchIf(isNotFound, () => Effect.void));
+    if (directory === undefined) return;
     if (directory.type !== "Directory") return "invalid" as const;
     const marker = runMarkerPath(state, name);
-    const info = yield* fs.lstat(marker);
+    const info = yield* fs
+      .lstat(marker)
+      .pipe(Effect.catchIf(isNotFound, () => Effect.void));
+    if (info === undefined) return "missing-marker" as const;
     if (info.type !== "File") return "invalid" as const;
     const parsed = parseRunMarker(yield* fs.readFileString(marker));
     if (Result.isFailure(parsed)) return "invalid" as const;
@@ -90,9 +96,28 @@ const inspectRun = (state: string, name: RunId) =>
       name,
       time: Option.getOrUndefined(info.mtime)?.getTime(),
     };
-  }).pipe(
-    Effect.catchIf(isNotFound, () => Effect.void),
-    Effect.mapError(stateFailure(`cannot inspect run ${name}`)),
+  }).pipe(Effect.mapError(stateFailure(`cannot inspect run ${name}`)));
+
+/**
+ * Initialization can leave empty directories before the marker is published.
+ * Never adopt leftover files, including a partial marker write.
+ */
+const inspectUnclaimed = (directories: readonly string[]) =>
+  FileSystem.FileSystem.use((fs) =>
+    Effect.forEach(
+      directories,
+      (directory) =>
+        fs.readDirectory(directory).pipe(
+          Effect.map((entries) => entries.length > 0),
+          Effect.catchIf(isNotFound, () => Effect.succeed(false)),
+          Effect.mapError(stateFailure(`cannot inspect ${directory}`)),
+        ),
+      { concurrency: fsConcurrency },
+    ),
+  ).pipe(
+    Effect.map((populated) =>
+      populated.includes(true) ? ("unmarked" as const) : undefined,
+    ),
   );
 
 /**
@@ -103,13 +128,14 @@ const inspectRun = (state: string, name: RunId) =>
 export const claimRun = (state: string, run: RunId, config: ConfigDigest) =>
   Effect.gen(function* () {
     yield* checkRoots(state);
-    yield* Effect.all(
-      [
-        checkDirectory(worktreesDirectory(state, run)),
-        checkDirectory(journalDirectory(state, run)),
-      ],
-      { concurrency: 2, discard: true },
-    );
+    const directories = [
+      worktreesDirectory(state, run),
+      journalDirectory(state, run),
+    ];
+    yield* Effect.forEach(directories, checkDirectory, {
+      concurrency: fsConcurrency,
+      discard: true,
+    });
     const fsService = yield* FileSystem.FileSystem;
     const file = runMarkerPath(state, run);
     const recorded = yield* inspectRun(state, run);
@@ -117,10 +143,12 @@ export const claimRun = (state: string, run: RunId, config: ConfigDigest) =>
       return yield* new StateConflict({
         reason: `invalid run directory or marker for ${run}`,
       });
-    const existing = recorded?.marker;
+    if (recorded === "missing-marker")
+      directories.push(runDirectory(state, run));
+    const marker = typeof recorded === "object" ? recorded.marker : undefined;
     const decision = evaluateClaim({
       config,
-      existing,
+      existing: marker ?? (yield* inspectUnclaimed(directories)),
       pruned: yield* fsService
         .exists(prunedPath(state, run))
         .pipe(
@@ -130,7 +158,7 @@ export const claimRun = (state: string, run: RunId, config: ConfigDigest) =>
     });
     if (decision._tag === "Refuse")
       return yield* new StateConflict({ reason: decision.reason });
-    if (existing?.journal === "legacy") return journalPath(state);
+    if (marker?.journal === "legacy") return journalPath(state);
     yield* fsService
       .makeDirectory(journalDirectory(state, run), { recursive: true })
       .pipe(Effect.mapError(stateFailure("cannot prepare journal")));
@@ -157,7 +185,7 @@ const runsByAge = (state: string) =>
     );
     return dated
       .flatMap((entry) =>
-        entry === undefined || entry === "invalid" || entry.time === undefined
+        typeof entry !== "object" || entry.time === undefined
           ? []
           : [{ name: entry.name, time: entry.time }],
       )

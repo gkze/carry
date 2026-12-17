@@ -11,6 +11,7 @@ import { anonymous, fromToken } from "@carry/engine/credentials";
 import type { Credentials } from "@carry/engine/credentials";
 import { loadConfig } from "@carry/engine/files";
 import type { Loaded } from "@carry/engine/files";
+import { githubWorkflow } from "@carry/github/workflows";
 
 import type { Inputs } from "./inputs";
 
@@ -22,6 +23,7 @@ export type CommandInputs<Command extends Inputs["CARRY_COMMAND"]> = Extract<
 
 /** The decoded inputs of one command and what they resolve to. */
 export interface StepContext<Given extends Inputs> {
+  readonly verifier: typeof githubWorkflow;
   readonly credentials: Layer.Layer<Credentials>;
   readonly inputs: Given;
   readonly loaded: Loaded;
@@ -43,6 +45,7 @@ export const stepContext = <Given extends Inputs>(inputs: Given) =>
       loaded,
       state:
         inputs.CARRY_STATE === undefined ? {} : { state: inputs.CARRY_STATE },
+      verifier: githubWorkflow,
     };
     return context;
   });

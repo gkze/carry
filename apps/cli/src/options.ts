@@ -7,11 +7,16 @@ import { Config, Option, Redacted } from "effect";
 import type { Layer } from "effect";
 import { Argument, Flag } from "effect/cli";
 
-import { PatchId } from "@carry/domain/identifiers";
+import { PatchId, RunId } from "@carry/domain/identifiers";
 import { anonymous, fromToken } from "@carry/engine/credentials";
 import type { Credentials } from "@carry/engine/credentials";
 import { defaultConfigPath } from "@carry/engine/files";
 
+export const runIdentity = Flag.String("run").pipe(
+  Flag.withAlias("r"),
+  Flag.withSchema(RunId),
+  Flag.withDescription("The run identity; reusing it resumes that run."),
+);
 export const repository = Flag.String("repository").pipe(
   Flag.withAlias("C"),
   Flag.withDescription("The fork checkout Carry operates in."),

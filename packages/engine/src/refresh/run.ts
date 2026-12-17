@@ -11,18 +11,20 @@ import { asGitFailure, RunInterrupted } from "#src/errors";
 import { manifestPath, writeManifest } from "#src/files";
 import { Outage } from "#src/outage";
 import type { RepairAgent } from "#src/repair/agent";
-import type { RefreshPayload } from "#src/run";
 import { workflowRuntime } from "#src/runtime";
 import { transferPath, writeTransfer } from "#src/transfer";
+import { WorkflowChecks } from "#src/workflows";
+import type { WorkflowVerifier } from "#src/workflows";
 
 import { Refresh, RefreshLive } from "./refresh";
 
 export interface RefreshOptions<E = never> extends Pick<
-  RefreshPayload,
+  Parameters<typeof Refresh.execute>[0],
   "config" | "run"
 > {
   /** Defaults to none: public remotes and local paths only. */
   readonly credentials?: Layer.Layer<Credentials>;
+  readonly verifier?: WorkflowVerifier;
   /**
    * The agent that repairs failing patches when the configuration enables
    * repair. Without it, failing patches are held or dropped.
@@ -45,6 +47,11 @@ export const runRefresh = <E>(
       Layer.provideMerge(workflowRuntime(journal)),
       Layer.provide(options.agent ?? Layer.empty),
       Layer.provide(options.credentials ?? anonymous),
+      Layer.provide(
+        options.verifier === undefined
+          ? Layer.empty
+          : Layer.succeed(WorkflowChecks, options.verifier),
+      ),
       Layer.provide(Layer.succeed(Outage, Outage.of({ report }))),
     );
     /*

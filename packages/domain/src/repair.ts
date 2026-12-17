@@ -21,14 +21,16 @@ export const ContextSource = Schema.Struct({
 });
 export type ContextSource = typeof ContextSource.Type;
 
+export const VerificationFailed = Schema.TaggedStruct("VerificationFailed", {
+  command: Command,
+  exitCode: Schema.Int,
+  /** The command's combined output, truncated to its end. */
+  output: Schema.String,
+});
+
 export const RepairFailure = Schema.Union([
   Schema.TaggedStruct("Conflict", { paths: Schema.Array(Schema.String) }),
-  Schema.TaggedStruct("VerificationFailed", {
-    command: Command,
-    exitCode: Schema.Int,
-    /** The command's combined output, truncated to its end. */
-    output: Schema.String,
-  }),
+  VerificationFailed,
 ]);
 export type RepairFailure = typeof RepairFailure.Type;
 

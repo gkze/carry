@@ -19,12 +19,12 @@ import type { Command } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
 import { restorePaths } from "@carry/git/worktree";
 
-import { checkCachePath, writeFileAtomic } from "./files";
+import { checkCachePath, writeFileAtomic, journalDirectory } from "./files";
 import { rulesFor } from "./replay";
 import type { ReplayEnvironment, Regenerator } from "./replay";
 import { committer, keep } from "./run";
 import type { RunContext } from "./run";
-import { verify } from "./verify";
+import { verify, verifyWorkflow } from "./verify";
 import type { Verification } from "./verify";
 
 type Spawner = ChildProcessSpawner.ChildProcessSpawner;
@@ -106,6 +106,7 @@ const recordPass = (file: string, key: string) =>
 
 /** Commands to run on a commit checked out in a directory. */
 export interface Checking {
+  readonly workflows?: readonly string[] | undefined;
   readonly commands: readonly Command[];
   readonly commit: Sha;
   readonly directory: string;
@@ -115,7 +116,7 @@ export interface Checking {
  * Run `commands` on `commit`, checked out at `directory`, unless they already
  * passed on exactly that commit. Passing results are recorded.
  */
-export const checked = (
+const localChecks = (
   context: RunContext,
   { commands, commit, directory }: Checking,
 ) =>
@@ -132,4 +133,26 @@ export const checked = (
     );
     if (result._tag === "Passed") yield* recordPass(file, key);
     return result;
+  });
+
+/** Remote checks belong to one journal, never the shared cache. */
+export const checked = (context: RunContext, input: Checking) =>
+  Effect.gen(function* () {
+    const local = yield* localChecks(context, input);
+    if (local._tag === "Failed" || input.workflows === undefined) return local;
+
+    const { repository, state, run, config } = context.payload;
+    for (const file of new Set(input.workflows)) {
+      const result = yield* verifyWorkflow({
+        commit: input.commit,
+        file,
+        forkRemote: config.fork.remote,
+        journal: journalDirectory(state, run),
+        repository,
+        timeoutMinutes: config.checks.timeoutMinutes,
+        upstreamUrl: config.upstream.url,
+      });
+      if (result._tag === "Failed") return result;
+    }
+    return local;
   });

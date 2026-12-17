@@ -5,7 +5,7 @@
  * as a commit. Resuming a run replays completed turns from the journal without
  * calling the model again.
  *
- * Only `finish` and `decline` end a repair. A reply without a tool call, or one
+ * `finish` submits a repair; `decline` ends it. A reply without tools or one
  * cut off at the output limit, continues with a reminder. A turn that exceeds
  * its time limit is recorded as failed. A provider that keeps failing after
  * the retries is an outage the journal does not record (see `outage.ts`), so
@@ -29,6 +29,7 @@ import {
   RepairToolkit,
   repairHandlers,
 } from "./tools";
+import { verificationPlan } from "./verification";
 
 /** How long one model turn may take, in minutes, including its tool calls. */
 const turnMinutes = 15;
@@ -57,7 +58,7 @@ export const RepairRetries = Context.Reference<Schedule.Schedule<unknown>>(
 
 export const finishReminder =
   "A reply without a tool call does not end the repair. Call finish with a " +
-  "summary once the patch is repaired and its checks pass, or call decline.";
+  "summary to submit the repair for verification, or call decline.";
 
 export const truncatedReminder =
   "Your last reply was cut off at the output limit. Continue in smaller " +
@@ -151,7 +152,7 @@ export const repairTurn = (context: RunContext, input: TurnInput) =>
     const toolkit = yield* RepairToolkit.pipe(
       Effect.provide(
         repairHandlers({
-          checks: input.patch.verify,
+          ...verificationPlan(input.patch),
           directory: worktree.directory,
           policy: context.payload.config.checks,
         }),

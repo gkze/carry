@@ -22,6 +22,22 @@ const timeDigits = 12;
 export const backupRef = (previous: Sha, time: number) =>
   `${backupPrefix}${String(time).padStart(timeDigits, "0")}-${previous}`;
 
+/**
+ * A checked push may leave only the publication and its prior intent. The
+ * candidate itself records first publication (no replaced tip). A fresh no-op
+ * manifest must not displace a recorded rollback point.
+ */
+export const directBackup = (
+  { candidate, previous }: Pick<StackManifest, "candidate" | "previous">,
+  published: Sha | undefined,
+  recorded?: Sha,
+): Sha | undefined | false => {
+  if (published !== candidate) return published;
+  if (previous !== undefined && previous !== candidate && previous !== recorded)
+    return false;
+  return recorded === candidate ? undefined : recorded;
+};
+
 interface PromotionPlan {
   readonly config: CarryConfig;
   readonly manifest: StackManifest;
@@ -37,16 +53,14 @@ interface RefTarget {
 /** One projection drives both the remote read and its leased updates. */
 export const refTargets = (
   { config, manifest }: PromotionPlan,
-  backup: string | undefined,
+  backup: RefTarget | undefined,
 ): readonly RefTarget[] => {
   const branches = new Map(
     config.patches.map((patch) => [patch.id, patch.branch]),
   );
   return [
     { ref: branchRef(config.fork.branch), to: manifest.candidate },
-    ...(backup !== undefined && manifest.previous !== undefined
-      ? [{ ref: backup, to: manifest.previous }]
-      : []),
+    ...(backup === undefined ? [] : [backup]),
     ...manifest.settlements.flatMap<RefTarget>((settlement) => {
       const branch = branches.get(settlement.patch);
       if (
@@ -78,6 +92,18 @@ export const plannedChanges = (
     const expected = source ?? found;
     return [expected === undefined ? { ref, to } : { expected, ref, to }];
   });
+
+/** A failed next promotion must not erase the current tip's predecessor. */
+export const transitionChanges = (
+  { marker, prefix }: { readonly marker: string; readonly prefix: string },
+  to: Sha,
+  transitions: ReadonlyMap<string, Sha>,
+): readonly RefChange[] => [
+  ...plannedChanges([{ ref: marker, to }], transitions),
+  ...[...transitions]
+    .filter(([ref]) => ref !== marker && ref !== `${prefix}${to}`)
+    .map(([ref, expected]) => ({ expected, ref })),
+];
 
 /** Reserve the replaced tip's slot even if upstream rewound its timestamp. */
 export const expiredBackups = (

@@ -6,13 +6,17 @@
   "type": "module",
   "imports": {
     "#operations": "./graphql/operations.graphql.ts",
+    "#src/workflow-stage": "./src/workflow-stage.ts",
     "#src/linked-issues": "./src/linked-issues.ts"
   },
   "exports": {
     "./discussions": "./src/discussions.ts",
     "./remote": "./src/remote.ts",
     "./select": "./src/select.ts",
-    "./transaction": "./src/transaction.ts"
+    "./workflow-api": "./src/workflow-api.ts",
+    "./verification": "./src/verification.ts",
+    "./transaction": "./src/transaction.ts",
+    "./workflows": "./src/workflows.ts"
   },
   "scripts": {
     "postinstall": "bun run --no-install --bun graphqlgen"

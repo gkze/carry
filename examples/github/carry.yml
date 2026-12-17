@@ -1,3 +1,4 @@
+# For local checks only. For hosted verification use hosted-refresh.yml instead.
 # A nightly Carry run for a fork. Copy it to the fork's control branch as
 # .github/workflows/carry.yml, and replace each gkze/carry@<sha> with a pinned
 # commit of Carry.
@@ -36,7 +37,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Checks that already passed on an identical commit are skipped. The
+      # Local checks that already passed on an identical commit are skipped. The
       # cache only ever skips a check; promotion never relies on it.
       - name: Restore the check cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

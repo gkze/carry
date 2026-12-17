@@ -10,7 +10,6 @@ import type { Patch } from "@carry/domain/config";
 import type { Settlement } from "@carry/domain/settlement";
 
 import { hold } from "./hold";
-import { adoptRepair } from "./repair/commit";
 import type { RepairOutcome } from "./repair/loop";
 import { describeFailure } from "./repair/state";
 import type { NeedsRepair } from "./repair/state";
@@ -55,23 +54,22 @@ export const conclude = (context: RunContext, input: Conclusion) =>
       }
       case "Finished":
       case "Exhausted": {
-        const { turn } = outcome;
-        const adoption = yield* adoptRepair(context, {
-          needs,
-          patch,
-          snapshot: turn.snapshot,
-          worktree,
-        });
-        if (adoption._tag === "Rejected")
+        const { turn, adoption } = outcome;
+        if (adoption._tag !== "Adopted") {
+          const failure =
+            adoption._tag === "Rejected"
+              ? adoption.reason
+              : `the repair fails: ${describeFailure(adoption)}`;
           return yield* hold(context, {
             attempt,
             reason: reasonFor(
               outcome._tag === "Exhausted"
                 ? `the repair used all ${String(outcome.maxTurns)} turns ` +
-                    `without finishing, and ${adoption.reason}`
-                : adoption.reason,
+                    `without finishing, and ${failure}`
+                : failure,
             ),
           });
+        }
         if (adoption.review !== undefined)
           return yield* hold(context, {
             attempt,

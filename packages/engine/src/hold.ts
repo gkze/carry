@@ -88,6 +88,7 @@ export const hold = (
       commands: patch.verify,
       commit: replayed.commit,
       directory: worktree.directory,
+      workflows: patch.workflows?.verify,
     });
     if (result._tag === "Failed")
       return yield* unshippable(

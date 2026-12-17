@@ -79,8 +79,8 @@ const forgeFailure = (cause: unknown) =>
 const errorsOf = (reply: typeof Reply.Type) =>
   (reply.errors ?? []).map(({ message }) => message).join("; ");
 
-const graphql = <Variables>(
-  options: GitHubOptions,
+export const graphql = <Variables>(
+  options: Pick<GitHubOptions, "endpoint" | "send" | "token">,
   operation: {
     readonly document: string;
     readonly variables: Schema.Codec<Variables, unknown>;

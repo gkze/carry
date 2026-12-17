@@ -13,45 +13,42 @@ import { Effect } from "effect";
 
 import { patchMessage } from "#src/messages";
 import { adaptationReviewReason, inScope } from "#src/replay";
-import { committer, keep } from "#src/run";
+import { committer, keep, workspace } from "#src/run";
 import type { RunContext } from "#src/run";
 import { checked } from "#src/steps";
 import type { Patch } from "@carry/domain/config";
-import type { Sha } from "@carry/domain/identifiers";
 import {
   changedPaths,
   commit as readCommit,
   diffPaths,
 } from "@carry/git/history";
 import { commitTree, conflictMarkers, reset } from "@carry/git/worktree";
-import type { Worktree } from "@carry/git/worktree";
 
-import type { NeedsRepair } from "./state";
-
-export type Adoption =
-  | {
-      readonly _tag: "Adopted";
-      readonly commit: Sha;
-      /** Why the revision must be reviewed rather than shipped, if it must. */
-      readonly review?: string;
-    }
-  | { readonly _tag: "Rejected"; readonly reason: string };
+import type { Adoption, NeedsRepair } from "./state";
+import { verificationPlan, deltaRejection } from "./verification";
 
 export interface AdoptInput {
   readonly needs: NeedsRepair;
   readonly patch: Patch;
   /** The repair's final worktree. */
-  readonly snapshot: Sha;
-  readonly worktree: Worktree;
+  readonly snapshot: NeedsRepair["snapshot"];
 }
 
 export const adoptRepair = (context: RunContext, input: AdoptInput) =>
   Effect.gen(function* () {
-    const { needs, patch, worktree } = input;
+    const { needs, patch } = input;
+    const { worktree } = yield* workspace(
+      context,
+      `patch-${patch.id}`,
+      context.capture.upstream,
+    );
     const { repository } = worktree;
     const { config } = context.payload;
     yield* reset(worktree, input.snapshot);
     const changed = yield* diffPaths(repository, needs.base, input.snapshot);
+    const reason = deltaRejection(changed);
+    if (reason !== undefined)
+      return { _tag: "Rejected", reason } satisfies Adoption;
     const marked = yield* conflictMarkers(worktree, needs.base, changed);
     if (marked.length > 0)
       return {
@@ -68,16 +65,15 @@ export const adoptRepair = (context: RunContext, input: AdoptInput) =>
       tree: repaired.treeId,
     });
     yield* keep(repository, context.payload.run, commit);
+    const plan = verificationPlan(patch);
     const result = yield* checked(context, {
-      commands: patch.verify,
+      commands: plan.checks,
       commit,
       directory: worktree.directory,
+      workflows: plan.workflows,
     });
     if (result._tag === "Failed")
-      return {
-        _tag: "Rejected",
-        reason: `the repair fails ${result.command.join(" ")}`,
-      } satisfies Adoption;
+      return { ...result, _tag: "VerificationFailed" } satisfies Adoption;
     const allowed = yield* changedPaths(repository, needs.source);
     const outside = changed.filter(
       (file) => !inScope(allowed, config.regenerate, file),

@@ -31,6 +31,7 @@ export const attemptCurrent = (context: RunContext, attempt: Attempt) =>
       commands: patch.verify,
       commit: replayed.commit,
       directory: worktree.directory,
+      workflows: patch.workflows?.verify,
     });
     if (result._tag === "Failed")
       return {

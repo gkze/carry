@@ -1,5 +1,14 @@
 # Architecture
 
+[Overview](../README.md) · [Settlement](#patch-settlement) ·
+[Dispatch recovery](#hosted-workflow-recovery) · [Promotion](#promotion) ·
+[Repair](#repair) · [Decisions](#decisions) ·
+[Troubleshooting](troubleshooting.md)
+
+Read the settlement diagram to see **which revision ships**. Read the promotion
+diagram to see **who may publish it**. Release automation belongs to the fork,
+outside both decisions.
+
 ## What Carry owns
 
 Carry owns one invariant: **the published branch is upstream plus exactly the
@@ -14,7 +23,8 @@ moves it.** Everything else serves that invariant:
   runs. libgit2 owns revision, merge, and cherry-pick semantics. Carry owns a
   strict trailer subset (see [trailers](../packages/domain/src/trailers.ts)),
   because the bindings expose no trailer parser.
-- [`packages/github`](../packages/github) is the GitHub adapter for promotion.
+- [`packages/github`](../packages/github) handles workflow discovery, sandbox
+  verification and GitHub promotion.
 - [`packages/engine`](../packages/engine) runs the refresh as a durable Effect
   workflow, including the repair loop and its tools, and owns promotion. Agent
   runtimes plug into the loop through the
@@ -28,7 +38,7 @@ moves it.** Everything else serves that invariant:
 ## Refresh workflow
 
 [`refresh.ts`](../packages/engine/src/refresh/refresh.ts) defines
-`CarryRefresh`, keyed by the run identity:
+`CarryRefresh`, keyed by run ID and configuration digest:
 
 1. **capture** fetches upstream, the published tip, and every patch branch into
    run-owned refs (`refs/carry/runs/<run>/…`). It checks that each patch branch
@@ -58,6 +68,32 @@ moves it.** Everything else serves that invariant:
    upstream's commit time. [`lineage.ts`](../packages/engine/src/lineage.ts)
    skips that trailing strip commit when reading a stack's patch commits.
 
+### Patch settlement
+
+A patch starts from upstream plus its shipped dependencies. The diagram assumes
+those dependencies are available. A dropped dependency forces a droppable
+dependent out and blocks a required one. Assembly may still remove eligible
+patches after individual settlement.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Current
+    Current --> Accepted: Applied and verified
+    Current --> Subsumed: Already in base
+    Current --> Repair: Conflict or failed check
+    Repair --> Adapted: Verified and within policy
+    Repair --> Previous: Unavailable, rejected or needs review
+    Previous --> Held: Published revision passes
+    Previous --> Subsumed: Already in base
+    Previous --> Omit: Missing or cannot ship
+    Omit --> Dropped: Droppable
+    Omit --> Blocked: Required
+```
+
+`Blocked` means refresh fails, not a sixth settlement. A review proposal can
+accompany a fallback. It is not a shipped commit. An infrastructure outage
+interrupts the activity rather than settling the patch.
+
 A replay that conflicts only in paths a `regenerate` rule covers restores those
 paths to the base and runs the rule's command, then records the regenerated
 paths in the settlement.
@@ -74,6 +110,16 @@ and the last 16 KB of output kept. A result is cached in
 unchanged patch is not checked again; the cache only skips work and is never
 trusted by promotion.
 
+Hosted checks run after local verification. Carry requires a private non-fork
+sandbox distinct from the fork and upstream, authenticated as GitHub Actions.
+This uses GitHub’s built-in event suppression rather than a PAT that could start
+unrelated jobs. See [sandbox requirements](../README.md#opt-in-workflow-checks).
+Within the run journal, a receipt per repository, commit and workflow records
+the branch before staging, intent before dispatch and the run ID on success.
+Only the same receipt serializes dispatch. Resume reconciles the staged ref or
+looks up a unique run after an uncertain POST. An explicit rejection records
+terminal failure before cleanup. A rejected request is not dispatched again.
+
 The host holds a lock on the state directory for the whole run and records each
 run's configuration digest; a run identity reused under another configuration is
 refused. After each settlement batch it writes `runs/<run>/progress.json`, and
@@ -84,6 +130,44 @@ run marker count toward retention. Unknown entries and links stay in place.
 Refresh and pruning refuse linked `runs` or `worktrees` roots. Refresh also
 rejects a linked run directory or marker. Pruning removes the marker last so the
 next pass can find and finish an interrupted cleanup.
+
+### Hosted workflow recovery
+
+[Dispatch](../packages/github/src/workflows.ts) uses a receipt in
+`journals/<run>/workflows/` keyed by normalized sandbox name, workflow file and
+exact commit. The receipt protects submission, not the result. Carry still
+[checks run identity](../packages/engine/src/workflow-policy.ts) against the
+branch, SHA, event and workflow path before using the conclusion.
+
+```mermaid
+flowchart TD
+    Read{"Receipt state?"} -->|Missing| Save["Save nonce and prepared state"]
+    Save --> Ref
+    Read -->|Prepared| Ref{"Staged branch?"}
+    Ref -->|Missing| Create["Create with an absence lease"]
+    Ref -->|Same commit| Intent["Record dispatch intent"]
+    Create --> Intent
+    Ref -->|Other commit| Stop["Stop and inspect"]
+    Intent --> Send["Dispatch once"]
+    Send -->|Run ID| Record["Record submitted ID"]
+    Send -->|Definitive rejection| Reject["Record rejection and attempt cleanup"]
+    Send -->|Uncertain response| Pause["Interrupt and retain receipt"]
+    Pause -->|Resume| Find
+    Read -->|Dispatching| Find{"Exactly one matching run?"}
+    Find -->|Yes| Record
+    Find -->|No| Stop
+    Read -->|Rejected| Reject
+    Read -->|Submitted| Watch["Observe recorded run"]
+    Record --> Watch
+    Watch -->|Verified terminal result| Clean["Attempt leased cleanup"]
+    Watch -->|Identity mismatch| Stop
+```
+
+If the process exits after recording intent but before sending, a lookup may
+find nothing. Carry deliberately stops rather than risking duplicate work. A
+verified failure is check feedback. A cancelled, skipped or timed-out run does
+not count as a pass or a patch failure. See
+[recovery steps](troubleshooting.md#hosted-checks).
 
 ### Outages
 
@@ -120,6 +204,35 @@ it: activity results name objects that exist only in that object store.
 
 ## Promotion
 
+```mermaid
+sequenceDiagram
+    participant F as Fork and upstream
+    participant R as Refresh
+    participant S as Private sandbox
+    participant P as Trusted promotion
+    F->>R: Read branches and objects
+    opt Hosted verification selected
+        R->>S: Stage candidate with sandbox token
+        R->>S: Dispatch selected workflow
+        S-->>R: Run identity, verdict and diagnostics
+    end
+    R-->>P: Untrusted manifest and transfer repository
+    P->>F: Fetch authoritative refs independently
+    F-->>P: Current tips and lineage
+    P->>P: Reconstruct stack and verify policy
+    alt Candidate and leases valid
+        P->>F: Update fork refs with publication credential
+    else Invalid or stale
+        P-->>P: Refuse publication
+    end
+```
+
+This shows the atomic GitHub path. The sandbox token can write only to the
+verification repository. The fork publication credential belongs in a different
+trusted job or process. Promotion checks the provenance and shape of the
+proposed commits, not an independent attestation of CI success. It does not run
+candidate code or replay release jobs.
+
 [`promote.ts`](../packages/engine/src/promote/promote.ts) trusts nothing the
 refresh wrote, because refresh runs repository code that could rewrite a
 manifest, the journal, or the object store:
@@ -145,7 +258,15 @@ manifest, the journal, or the object store:
 
 Refresh writes the candidate's objects to a bare transfer repository
 (`runs/<run>/transfer.git`), so promotion can run in a separate job with a fresh
-checkout and the only write token.
+checkout and the only token that can publish to the fork.
+
+For checked transactions, Carry confirms the observed predecessor under
+`refs/carry/transitions/<encoded-branch>/<candidate>` before moving publication.
+Preparing the next transition retains the current tip’s predecessor until
+publication advances. The candidate itself denotes first publication. A retry
+uses this evidence, not the manifest alone, to restore rollback history. This is
+a separate step, not an atomicity guarantee. A missing run marker also cannot
+authorize reuse of populated run, journal or worktree directories.
 
 Promotion moves the published branch, a backup ref of the replaced tip
 (`refs/carry/backups/<time>-<sha>`, pruned beyond `retention.backups`), each
@@ -173,6 +294,29 @@ handles GraphQL errors before decoding the result, so a rejected lease stays
 distinct from a forge outage even when GitHub returns null data.
 
 ## Repair
+
+```mermaid
+flowchart TD
+    Failure["Conflict or failed patch check"] --> Agent{"Repair available?"}
+    Agent -->|No| Fallback["Try published revision"]
+    Agent -->|Yes| Turn["Restore snapshot and run a budgeted turn"]
+    Turn -->|Decline or fail| Fallback
+    Turn -->|Continue within budget| Turn
+    Turn -->|Submit or final eligible turn| Inspect{"Nonempty and marker-free?"}
+    Inspect -->|No| Fallback
+    Inspect -->|Yes| Check["Commit revision and verify locally, then remotely if configured"]
+    Check -->|Failed check| Budget{"Another turn allowed?"}
+    Budget -->|Yes, return diagnostics| Turn
+    Budget -->|No| Fallback
+    Check -->|Pass| Review{"Review required?"}
+    Review -->|Yes| Proposal["Record proposal for promotion"]
+    Proposal --> Fallback
+    Review -->|No| Adapted["Ship adapted revision"]
+```
+
+The agent's `run_checks` tool sees the editable worktree. It reports local
+results and pending hosted workflows separately. Only submission checks a
+committed snapshot remotely. A passing tool call cannot approve adoption.
 
 Repair is an agent loop expressed as workflow steps. Carry owns the loop, the
 opening prompt, the tools, the worktree, the time limit, the retries, and what a
@@ -215,17 +359,20 @@ worktree, conflict markers included. The workflow then runs:
    the patch's worktree to the previous snapshot, then asks the agent runtime
    for one turn with the conversation so far and Carry's
    [toolkit](../packages/engine/src/repair/tools.ts). It records the extended
-   conversation and a new snapshot commit. `finish` ends the repair, `decline`
-   gives up on it, and at most `repair.maxTurns` turns run. A reply with text
-   but no tool call, or one cut off by the output limit, gets a reminder on the
-   next turn instead of ending the repair.
-2. **`conclude/<id>`** ([`conclude.ts`](../packages/engine/src/conclude.ts))
-   restores the final snapshot and refuses leftover conflict markers. It then
-   commits the tree as the patch's revision on its base and runs the patch's
-   checks. A pass ships `Adapted`. It is proposed for review instead when the
-   patch is sensitive, when the revision changes paths outside the patch and its
-   regeneration rules, or when no check covers it. Anything else holds the patch
-   with the reason.
+   conversation and a new snapshot commit. `finish` submits the snapshot,
+   `decline` gives up on it, and at most `repair.maxTurns` turns run. A reply
+   with text but no tool call, or one cut off by the output limit, gets a
+   reminder on the next turn instead of ending the repair.
+2. **`adopt/<id>/<n>`** restores a submitted snapshot. Empty changes and
+   unresolved markers are rejected. `run_checks` reports local results and
+   pending workflows separately. Adoption commits the revision, runs both kinds
+   of check and journals the verdict. A failed check returns diagnostics to the
+   next turn if the remaining budget permits.
+3. **`conclude/<id>`** ([`conclude.ts`](../packages/engine/src/conclude.ts))
+   settles the recorded verdict. A pass ships `Adapted`. It is proposed for
+   review instead when the patch is sensitive, when the revision changes paths
+   outside the patch and its regeneration rules, or when no check covers it.
+   Anything else holds the patch with the reason.
 
 Because turns are activities, a resumed run replays completed turns from the
 journal without repeating completed calls. Because each turn restores its

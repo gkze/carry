@@ -28,11 +28,13 @@ export const executeRefresh = ({
   inputs,
   loaded,
   state,
+  verifier,
 }: StepContext<CommandInputs<"refresh">>) =>
   Effect.gen(function* () {
     const run = inputs.CARRY_RUN;
     const result = yield* refresh({
       config: loaded.config,
+      verifier,
       ...(loaded.config.repair === undefined
         ? {}
         : {

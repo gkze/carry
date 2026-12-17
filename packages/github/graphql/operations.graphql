@@ -4,6 +4,17 @@ query RepositoryId($owner: String!, $name: String!) {
   }
 }
 
+query VerificationIdentity($owner: String!, $name: String!) {
+  viewer {
+    login
+  }
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    isPrivate
+    isFork
+  }
+}
+
 mutation UpdateRefs($input: UpdateRefsInput!) {
   updateRefs(input: $input) {
     clientMutationId

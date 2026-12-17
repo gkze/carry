@@ -111,10 +111,15 @@ export const withRemote = <A, E, R>(
 
 export type Credential = Es.Credential;
 
-/** The URL behind a configured remote name, or the location itself. */
+/** Named remotes may send pushes to a different repository. */
+export const remoteDestinations = (repository: Repository, location: string) =>
+  attempt(`read remote ${location}`, () => {
+    if (!repository.remoteNames().includes(location))
+      return { fork: location, push: location };
+    const remote = repository.getRemote(location);
+    const fork = remote.url();
+    return { fork, push: remote.pushurl() ?? fork };
+  });
+
 export const remoteUrl = (repository: Repository, location: string) =>
-  attempt(`read remote ${location}`, () =>
-    repository.remoteNames().includes(location)
-      ? repository.getRemote(location).url()
-      : location,
-  );
+  remoteDestinations(repository, location).pipe(Effect.map(({ fork }) => fork));

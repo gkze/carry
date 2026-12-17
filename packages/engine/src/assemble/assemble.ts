@@ -50,6 +50,7 @@ export const assemble = (
         commands: payload.config.verify,
         commit: tip,
         directory: worktree.directory,
+        workflows: payload.config.workflows?.verify,
       });
     /*
      * Build and check `trial`; the result when its checks pass, or `undefined`

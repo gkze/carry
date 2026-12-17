@@ -191,6 +191,52 @@ await repositoryTest(
 );
 
 await repositoryTest(
+  "direct retry restores only the recorded predecessor after a partial push",
+  async (repositories) => {
+    const {
+      checkConfig,
+      manifest: first,
+      promoteManifest,
+      refreshed,
+    } = await checked(repositories);
+    const config = { ...checkConfig, retention: { backups: 1, runs: 10 } };
+    const remote = (...args: string[]) => git(repositories.fork, ...args);
+    await remote("update-ref", "refs/heads/pub-checks", first.upstream);
+    const { manifest } = succeeded(await refreshed(config, "replacement"));
+    assert.equal(manifest.previous, first.upstream);
+    assert.deepEqual(tags(manifest), ["chk:Accepted"]);
+    succeeded(await promoteManifest(config, manifest));
+    const backups = () =>
+      remote("for-each-ref", "--format=%(refname)", "refs/carry/backups/");
+    const genuine = await backups();
+    assert.ok(genuine.endsWith(first.upstream));
+    const [settled] = manifest.settlements;
+    assert.ok(settled?._tag === "Accepted");
+    const { source } = settled;
+    assert.ok(source !== manifest.candidate && source !== manifest.previous);
+    const forged = await promoteManifest(config, {
+      ...manifest,
+      previous: source,
+    });
+    assert.ok(Exit.isFailure(forged));
+    assert.match(String(forged.cause), /InvalidManifest/u);
+    assert.equal(await backups(), genuine);
+
+    // Publication landed but the backup update did not.
+    await remote("update-ref", "-d", genuine);
+    assert.equal(
+      succeeded(await promoteManifest(config, manifest))._tag,
+      "Promoted",
+    );
+    assert.equal(await remote("rev-parse", genuine), first.upstream);
+    assert.equal(
+      succeeded(await promoteManifest(config, manifest))._tag,
+      "AlreadyPromoted",
+    );
+  },
+);
+
+await repositoryTest(
   "repeated promotion completes interrupted backup pruning",
   async (repositories) => {
     const { promoteManifest, checkConfig, manifest } =

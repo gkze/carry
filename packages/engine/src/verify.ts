@@ -12,6 +12,14 @@ import type { CheckPolicy, Command } from "@carry/domain/config";
 
 import { checkLaunch, withDeadline } from "./check-policy";
 import { outage } from "./outage";
+import { WorkflowChecks } from "./workflows";
+import type { WorkflowRequest } from "./workflows";
+
+export const verifyWorkflow = (input: WorkflowRequest) =>
+  WorkflowChecks.pipe(
+    Effect.flatMap((check) => check(input)),
+    Effect.matchEffect({ onFailure: outage, onSuccess: Effect.succeed }),
+  );
 
 /** Keep the end of a failing check's output, where its diagnosis usually is. */
 export const outputLimit = 16_384;

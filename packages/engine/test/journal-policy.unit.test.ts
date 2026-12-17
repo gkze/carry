@@ -36,6 +36,17 @@ await test("run markers round-trip new format and accept legacy digests", () => 
   );
 });
 
+await test("a populated run without a marker cannot be claimed", () => {
+  const decision = evaluateClaim({
+    config: digestB,
+    existing: "unmarked",
+    pruned: false,
+    run: "r1",
+  });
+  assert.equal(decision._tag, "Refuse");
+  assert.match(decision.reason, /missing configuration marker/u);
+});
+
 await test("claim policy guards pruned identities and config changes", () => {
   assert.deepEqual(
     evaluateClaim({

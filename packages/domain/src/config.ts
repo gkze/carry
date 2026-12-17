@@ -1,7 +1,5 @@
 /*
- * The fork's maintenance contract. It lives on the fork's control branch and
- * is the only input that names repositories, branches, and commands; nothing
- * downstream hardcodes them.
+ * The control branch names all repositories, branches and commands.
  *
  * Evolution: `version` names the document format. Fields added later are
  * optional with defaults, so an older document keeps decoding under the same
@@ -18,11 +16,11 @@ import {
   distinctForkRefs,
   PatchId,
 } from "./identifiers";
+import { WorkflowSelection } from "./workflows";
 
 const none = <A>() => Effect.succeed<readonly A[]>([]);
 const no = Effect.succeed(false);
 
-/** An argument vector; the first element is the program. No shell is used. */
 export const Command = Schema.NonEmptyArray(Schema.String);
 export type Command = typeof Command.Type;
 
@@ -49,6 +47,7 @@ export const Patch = Schema.Struct({
   verify: Schema.Array(Command).pipe(
     Schema.withDecodingDefaultKey(none<Command>()),
   ),
+  workflows: Schema.optionalKey(WorkflowSelection),
 });
 export type Patch = typeof Patch.Type;
 
@@ -246,6 +245,7 @@ export const CarryConfig = Schema.Struct({
     Schema.withDecodingDefaultKey(none<Command>()),
   ),
   version: Schema.Literal(1),
+  workflows: Schema.optionalKey(WorkflowSelection),
 }).check(distinctForkRefs);
 export type CarryConfig = typeof CarryConfig.Type;
 /** Authored configuration before defaults, brands and model parsing. */

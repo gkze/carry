@@ -80,15 +80,20 @@ export const inScope = (
  * repair adoption and zero-trust promotion verification.
  */
 export const adaptationReviewReason = (
-  config: Pick<CarryConfig, "verify">,
-  patch: Pick<Patch, "sensitive" | "verify">,
+  config: Pick<CarryConfig, "verify" | "workflows">,
+  patch: Pick<Patch, "sensitive" | "verify" | "workflows">,
   outside: readonly string[],
 ): string | undefined => {
   if (outside.length > 0) {
     const files = outside.join(", ");
     return `the adaptation changes paths the patch does not: ${files}`;
   }
-  if (patch.verify.length === 0 && config.verify.length === 0)
+  if (
+    patch.verify.length === 0 &&
+    config.verify.length === 0 &&
+    patch.workflows === undefined &&
+    config.workflows === undefined
+  )
     return "no configured check covers the adaptation";
   if (patch.sensitive) return "the patch is sensitive";
   return undefined;

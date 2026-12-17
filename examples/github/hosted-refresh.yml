@@ -1,0 +1,52 @@
+# Install on the default branch of a private verification sandbox, not the fork.
+# See docs/hosted-verification.md. Pin Carry and set the public fork and ref.
+name: Carry sandbox refresh
+
+on:
+  schedule:
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: carry-sandbox
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if:
+      github.ref == format('refs/heads/{0}',
+      github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Check out the public fork's control branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: OWNER/FORK
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Refresh with sandbox-only permissions
+        id: refresh
+        uses: gkze/carry@<sha>
+        env:
+          CARRY_WORKFLOW_REPOSITORY: ${{ github.repository }}
+          CARRY_WORKFLOW_TOKEN: ${{ github.token }}
+        with:
+          command: refresh
+          state: ${{ runner.temp }}/carry
+
+      # Never store fork write credentials in this repository.
+      - name: Upload this successful attempt for trusted promotion
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: carry-${{ steps.refresh.outputs.run }}
+          path: ${{ runner.temp }}/carry/runs/${{ steps.refresh.outputs.run }}/
+          include-hidden-files: true
+          if-no-files-found: error

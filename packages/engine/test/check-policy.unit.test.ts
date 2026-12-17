@@ -13,8 +13,16 @@ import {
 
 await test("checks see only inherited and explicitly allowed variables", () => {
   const env = commandEnvironment(
-    { environment: ["CARRY_ALLOWED", "UNSET"], timeoutMinutes: 1 },
-    { CARRY_ALLOWED: "visible", CARRY_TOKEN: "forge-secret", PATH: "bin" },
+    {
+      environment: ["CARRY_ALLOWED", "UNSET", "CARRY_WORKFLOW_TOKEN"],
+      timeoutMinutes: 1,
+    },
+    {
+      CARRY_ALLOWED: "visible",
+      CARRY_TOKEN: "forge-secret",
+      CARRY_WORKFLOW_TOKEN: "private",
+      PATH: "bin",
+    },
   );
   assert.deepEqual(env, { CARRY_ALLOWED: "visible", PATH: "bin" });
 });

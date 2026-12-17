@@ -17,11 +17,12 @@ import { Tool, Toolkit } from "effect/ai";
 import { ChildProcessSpawner } from "effect/process";
 
 import { verifyOrUnrunnable } from "#src/verify";
-import type { CheckPolicy, Command } from "@carry/domain/config";
 import { confine, isGitName, problem, writeNoFollow } from "@carry/git/confine";
 
 import { searchWorktree } from "./search/fs";
 import { searchMatchLimit } from "./search/types";
+import { checkReport } from "./verification";
+import type { ToolScope } from "./verification";
 
 /** The largest file the agent reads whole. */
 export const readLimit = 262_144;
@@ -124,12 +125,18 @@ const ReplaceInFile = Tool.make("replace_in_file", {
 });
 
 const RunChecks = Tool.make("run_checks", {
-  description: "Run the patch's checks in the worktree. Call it before finish.",
+  description: "Run local checks only. Hosted workflows wait for finish.",
   success: Schema.Struct({
     command: Schema.optionalKey(Schema.Array(Schema.String)),
     exitCode: Schema.optionalKey(Schema.Int),
+    local: Schema.Literals([
+      "not-configured",
+      "passed",
+      "failed",
+      "unrunnable",
+    ]),
     output: Schema.String,
-    passed: Schema.Boolean,
+    pendingWorkflows: Schema.Array(Schema.String),
   }),
 });
 
@@ -143,7 +150,7 @@ const Decline = Tool.make("decline", {
 
 const Finish = Tool.make("finish", {
   description:
-    "End the repair: the patch is repaired and its checks pass. Give a short " +
+    "Submit this repair for verification. Give a short " +
     "summary of what you changed and why.",
   parameters: Schema.Struct({ summary: Schema.String }),
   success: Schema.Struct({ finished: Schema.Boolean }),
@@ -206,19 +213,16 @@ const readBounded = async (target: string, limit: number) => {
   }
 };
 
-export interface ToolScope {
-  /** The patch's checks, run by `run_checks`. */
-  readonly checks: readonly Command[];
-  readonly directory: string;
-  /** How checks run: their environment and time limit. */
-  readonly policy: CheckPolicy;
-}
-
 /**
  * Handlers bound to one worktree. The process spawner is captured when the
  * layer is built, because tool handlers may not leave requirements open.
  */
-export const repairHandlers = ({ checks, directory, policy }: ToolScope) =>
+export const repairHandlers = ({
+  checks,
+  workflows = [],
+  directory,
+  policy,
+}: ToolScope) =>
   RepairToolkit.toLayer(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -268,22 +272,9 @@ export const repairHandlers = ({ checks, directory, policy }: ToolScope) =>
               ChildProcessSpawner.ChildProcessSpawner,
               spawner,
             ),
-            Effect.map((checked) => {
-              if (checked._tag === "Passed")
-                return { output: "", passed: true };
-              if (checked._tag === "Unrunnable")
-                return {
-                  command: checked.command,
-                  output: `cannot run: ${checked.reason}`,
-                  passed: false,
-                };
-              return {
-                command: checked.command,
-                exitCode: checked.exitCode,
-                output: checked.output,
-                passed: false,
-              };
-            }),
+            Effect.map((checked) =>
+              checkReport({ checks, workflows }, checked),
+            ),
           ),
         search_text: (params) => searchWorktree(directory, params),
         write_file: ({ content, path: requested }) =>
