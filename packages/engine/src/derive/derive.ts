@@ -33,6 +33,13 @@ export type { Derivation, Fetched } from "./replay";
 const checkStack = (context: Deriving) =>
   Effect.gen(function* () {
     const { manifest, settled } = context;
+    if (
+      manifest.recoveredFrom !== undefined &&
+      (manifest.previous !== manifest.recoveredFrom ||
+        context.config.repair?.downstream === undefined ||
+        manifest.candidate === manifest.previous)
+    )
+      return yield* invalid("invalid downstream recovery predecessor");
     const { boundary, commits } = yield* lineage(
       context.worktree.repository,
       manifest.candidate,

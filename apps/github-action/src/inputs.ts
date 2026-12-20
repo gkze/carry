@@ -25,6 +25,7 @@ const Shared = {
 export const RefreshInputs = Schema.Struct({
   ...Shared,
   CARRY_COMMAND: Schema.Literal("refresh"),
+  CARRY_MANIFEST: Schema.optionalKey(Schema.NonEmptyString),
   CARRY_RUN: RunId,
 });
 

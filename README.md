@@ -114,8 +114,8 @@ Choose where a failure should be handled:
 | Scope        | Use it for                                             | If verification fails                                                  |
 | ------------ | ------------------------------------------------------ | ---------------------------------------------------------------------- |
 | One patch    | A regression the patch owns, such as rendering a theme | Try configured repair, then the published revision, then drop or stop. |
-| Whole stack  | Integration, compilation and release budgets           | Try eligible omissions and recheck, or stop before promotion.          |
-| Fork release | Signing, packaging and publishing                      | Handle in the fork. Carry does not repair a downstream release.        |
+| Whole stack  | Integration, compilation and release budgets           | Optionally isolate and repair, then try eligible omissions or stop.    |
+| Fork release | Signing, packaging and publishing                      | The fork can request recovery for a reproducible build failure.        |
 
 ```json
 {
@@ -171,6 +171,8 @@ links. Run IDs cannot contain `..` or end in `.` or `.lock`.
 | `retention.runs`             | `10`     | Local runs (refs, worktrees, run dirs) kept.                                       |
 | `retention.backups`          | `30`     | Remote `refs/carry/backups/*` refs kept.                                           |
 | `upstream.authenticate`      | `false`  | Send forge token when fetching upstream too.                                       |
+| `repair.stack`               | off      | Isolate a failed stack check and attempt one patch repair before fallback.         |
+| `repair.downstream`          | off      | Standalone build or test commands for recovery from a failed promotion.            |
 | `repair.model`               | none     | `<provider>/<model>` (`anthropic`, `openai`; Pi also adds `opencode`, `radius`).   |
 | `repair.harness`             | `effect` | Repair runtime: `effect` (Effect AI) or `pi` (optional dependency).                |
 | `concurrency`                | `1`      | Maximum number of independent patches settling together.                           |
@@ -216,8 +218,8 @@ stack before stripping paths:
 
 Local commands run first. A failed patch workflow supplies its run URL and
 bounded failed-job output to normal repair and fallback. A repaired revision
-must pass again. Stack failures use the existing drop-or-reject policy, not
-patch repair. Select a workflow at both levels if you need both guarantees.
+must pass again. By default stack failures use the existing drop-or-reject
+policy. Select a workflow at both levels if you need both guarantees.
 
 Run hosted verification from a separate private GitHub.com repository that is
 not a fork. On its refresh step set `CARRY_WORKFLOW_REPOSITORY` to
@@ -463,3 +465,27 @@ comment. See [AGENTS.md](AGENTS.md) for fixture and isolation rules.
 ## License
 
 [MIT](LICENSE)
+
+## Stack and downstream recovery
+
+Set `repair.stack` to true to try a failed stack command or hosted workflow
+against each accepted revision and its dependency base. Checks must be
+self-contained. Carry retries one patch when exactly one reproduces the exit
+status and passes without the patch. The agent sees the isolated diagnostics.
+Carry applies the usual scope and sensitivity rules, settles dependents again
+and checks the whole stack. Ambiguous failures fall back to omission or
+rejection. This can run an expensive check several times.
+
+For post-promotion failures, configure `repair.downstream` with a nonempty list
+of reproducible checks, for example `[["cargo", "check", "--locked"]]`. In the
+trusted control workflow, gate a second refresh on failure of the designated
+build job. Download the original run artifact and pass its `manifest.json` as
+the refresh action's `manifest` input with a fresh `run`. Keep refresh read-only
+and promote its new artifact in a separate job. A programmatic host can pass the
+original manifest as `failed` to `refresh`.
+
+Recovery requires the same published tip, configuration, upstream and assembled
+commits. It runs the extra checks before stripping paths. A passing unchanged
+revision, stale input or recovery of a recovery stops. Only trigger a new
+release for a successful new promotion. Keep signing, publishing, infrastructure
+failures and release credentials outside the repair job.

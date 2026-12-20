@@ -19,6 +19,16 @@ import { runRefPrefix, worktreeName } from "./names";
 
 export const RefreshPayload = Schema.Struct({
   config: CarryConfig,
+  failed: Schema.optionalKey(
+    Schema.Struct({
+      candidate: Sha,
+      config: ConfigDigest,
+      recoveredFrom: Schema.optionalKey(Sha),
+      run: RunId,
+      stack: Schema.Array(Schema.Struct({ commit: Sha })),
+      upstream: Sha,
+    }),
+  ),
   /** Absolute path of a checkout of the fork; its object store is shared. */
   repository: Schema.String,
   run: RunId,
@@ -46,6 +56,7 @@ export const Capture = Schema.Struct({
 export type Capture = typeof Capture.Type;
 
 export interface RunContext {
+  readonly phase?: "stack/" | "probe";
   readonly capture: Capture;
   readonly payload: RefreshPayload;
 }

@@ -77,7 +77,12 @@ export const checkAdapted = (
       base,
       settlement.commit,
     )).filter((file) => !inScope(allowed, context.config.regenerate, file));
-    const review = adaptationReviewReason(context.config, patch, outside);
+    const { config, manifest } = context;
+    const checks =
+      manifest.recoveredFrom === undefined
+        ? config
+        : { ...config, verify: config.repair?.downstream ?? config.verify };
+    const review = adaptationReviewReason(checks, patch, outside);
     if (review !== undefined)
       return yield* invalid(`${patch.id} cannot ship adapted: ${review}`);
   });

@@ -20,7 +20,7 @@ import { Refresh, RefreshLive } from "./refresh";
 
 export interface RefreshOptions<E = never> extends Pick<
   Parameters<typeof Refresh.execute>[0],
-  "config" | "run"
+  "config" | "run" | "failed"
 > {
   /** Defaults to none: public remotes and local paths only. */
   readonly credentials?: Layer.Layer<Credentials>;
@@ -61,6 +61,7 @@ export const runRefresh = <E>(
     const manifest = yield* Effect.raceFirst(
       Refresh.execute({
         config: options.config,
+        ...(options.failed === undefined ? {} : { failed: options.failed }),
         repository,
         run: options.run,
         state,

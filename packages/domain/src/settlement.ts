@@ -97,6 +97,7 @@ export const StackManifest = Schema.Struct({
   config: ConfigDigest,
   /** The published branch's tip this stack replaces; absent at first. */
   previous: Schema.optionalKey(Sha),
+  recoveredFrom: Schema.optionalKey(Sha),
   run: RunId,
   settlements: Schema.Array(Settlement),
   /** Each shipped patch's commit in the assembled stack, in stack order. */

@@ -31,7 +31,9 @@ inputs:
       Git directory.
     default: ""
   manifest:
-    description: "`promote` only: the manifest a refresh wrote."
+    description:
+      "Manifest to promote, or the failed promotion manifest for a recovery
+      refresh."
     default: ""
   token:
     description: >-

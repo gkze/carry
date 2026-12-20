@@ -1,6 +1,4 @@
 /*
- * The control branch names all repositories, branches and commands.
- *
  * Evolution: `version` names the document format. Fields added later are
  * optional with defaults, so an older document keeps decoding under the same
  * version. A change an older document cannot express takes a new version and a
@@ -123,6 +121,7 @@ export const RepairPolicy = Schema.Struct({
       ),
     }),
   ),
+  downstream: Schema.optionalKey(Schema.NonEmptyArray(Command)),
   githubDiscussions: Schema.optionalKey(Schema.Boolean),
   /**
    * The agent runtime that runs each model turn: `effect` (Effect AI) or `pi`
@@ -139,6 +138,7 @@ export const RepairPolicy = Schema.Struct({
   ),
   model: ModelSpec,
   priorRuns: Schema.optionalKey(Schema.Boolean),
+  stack: Schema.optionalKey(Schema.Boolean),
 });
 export type RepairPolicy = typeof RepairPolicy.Type;
 

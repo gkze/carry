@@ -23,7 +23,7 @@ import { plan, settlementBatches } from "@carry/domain/plan";
 import { StackManifest } from "@carry/domain/settlement";
 import type { Settlement } from "@carry/domain/settlement";
 
-import { assembleActivity, captureActivity } from "./activities";
+import { startStack, finishStack } from "./recover";
 
 /**
  * A run is keyed by its identity and configuration: executing it again with the
@@ -32,7 +32,12 @@ import { assembleActivity, captureActivity } from "./activities";
  */
 export const Refresh = Workflow.make("CarryRefresh", {
   error: RefreshError,
-  idempotencyKey: ({ config, run }) => `${run}:${configDigest(config)}`,
+  idempotencyKey: ({ config, run, failed }) => {
+    const key = `${run}:${configDigest(config)}`;
+    return failed === undefined
+      ? key
+      : `${key}/${failed.candidate}/${failed.run}`;
+  },
   payload: RefreshPayload,
   success: StackManifest,
 });
@@ -45,7 +50,7 @@ export const RefreshLive = Refresh.toLayer((payload) =>
   Effect.gen(function* () {
     const planned = plan(payload.config.patches);
     if (Result.isFailure(planned)) return yield* planned.failure;
-    const capture = yield* captureActivity(payload, planned.success);
+    const capture = yield* startStack(payload, planned.success);
     const context = { capture, payload };
     const report = (settlements: readonly Settlement[]) =>
       writeProgress(payload.state, {
@@ -81,7 +86,7 @@ export const RefreshLive = Refresh.toLayer((payload) =>
           return next;
         }),
     );
-    const manifest = yield* assembleActivity(
+    const manifest = yield* finishStack(
       context,
       planned.success,
       ordered(settled),

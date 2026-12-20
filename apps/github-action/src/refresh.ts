@@ -7,7 +7,7 @@
 import { Console, Effect, Layer, Option } from "effect";
 
 import { describeError, isCarryError } from "@carry/engine/errors";
-import { stateDirectory } from "@carry/engine/files";
+import { loadManifest, stateDirectory } from "@carry/engine/files";
 import { refresh } from "@carry/engine/program";
 import { readProgress } from "@carry/engine/report";
 import { githubDiscussions } from "@carry/github/discussions";
@@ -34,6 +34,9 @@ export const executeRefresh = ({
     const run = inputs.CARRY_RUN;
     const result = yield* refresh({
       config: loaded.config,
+      ...(inputs.CARRY_MANIFEST === undefined
+        ? {}
+        : { failed: yield* loadManifest(inputs.CARRY_MANIFEST) }),
       verifier,
       ...(loaded.config.repair === undefined
         ? {}

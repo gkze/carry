@@ -47,7 +47,13 @@ export const assemble = (
     };
     const stackChecks = (tip: StackManifest["candidate"]) =>
       checked(context, {
-        commands: payload.config.verify,
+        commands:
+          payload.failed === undefined
+            ? payload.config.verify
+            : [
+                ...payload.config.verify,
+                ...(payload.config.repair?.downstream ?? []),
+              ],
         commit: tip,
         directory: worktree.directory,
         workflows: payload.config.workflows?.verify,
@@ -97,7 +103,24 @@ export const assemble = (
         return yield* resolveConflicts(next);
       });
     const { built, settlements } = yield* resolveConflicts(initial);
+    const { failed } = payload;
+    if (
+      failed !== undefined &&
+      context.phase === "probe" &&
+      built.tip !== (failed.stack.at(-1)?.commit ?? failed.upstream)
+    )
+      return yield* new StackRejected({
+        command: ["recover"],
+        exitCode: 1,
+        output: "The stack changed since the failed promotion",
+      });
     const initialCheck = yield* stackChecks(built.tip);
+    if (context.phase === "probe" && initialCheck._tag === "Failed")
+      return yield* new StackRejected({
+        command: initialCheck.command,
+        exitCode: initialCheck.exitCode,
+        output: initialCheck.output,
+      });
     const final: {
       readonly built: Extract<Built, { readonly _tag: "Built" }>;
       readonly settlements: readonly Settlement[];
@@ -147,9 +170,18 @@ export const assemble = (
       paths: payload.config.strip,
       worktree,
     });
+    if (candidate === failed?.candidate)
+      return yield* new StackRejected({
+        command: ["recover"],
+        exitCode: 1,
+        output: "No corrected revision to promote",
+      });
     yield* setRef(repository, runRef(payload.run, "candidate"), candidate);
     const manifest: StackManifest = {
       candidate,
+      ...(payload.failed === undefined
+        ? {}
+        : { recoveredFrom: payload.failed.candidate }),
       config: capture.config,
       run: payload.run,
       settlements: final.settlements,

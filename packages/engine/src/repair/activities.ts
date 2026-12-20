@@ -18,7 +18,7 @@ export const takeTurn = (
   Activity.make({
     error: RefreshError,
     execute: asGitFailure(repairTurn(context, input)),
-    name: `repair/${input.patch.id}/${String(number)}`,
+    name: `${context.phase ?? ""}repair/${input.patch.id}/${String(number)}`,
     success: Turn,
   });
 
@@ -30,6 +30,6 @@ export const submit = (
   Activity.make({
     error: RefreshError,
     execute: asGitFailure(adoptRepair(context, input)),
-    name: `adopt/${input.patch.id}/${String(number)}`,
+    name: `${context.phase ?? ""}adopt/${input.patch.id}/${String(number)}`,
     success: Adoption,
   });

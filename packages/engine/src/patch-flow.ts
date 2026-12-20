@@ -23,7 +23,7 @@ export const settlePatch = (context: RunContext, input: BaseInput) =>
     const step = yield* Activity.make({
       error: RefreshError,
       execute: asGitFailure(settle(context, input)),
-      name: `settle/${patch.id}`,
+      name: `${context.phase ?? ""}settle/${patch.id}`,
       success: Step,
     });
     if (step._tag === "Settled") return step.settlement;
@@ -31,7 +31,7 @@ export const settlePatch = (context: RunContext, input: BaseInput) =>
     return yield* Activity.make({
       error: RefreshError,
       execute: asGitFailure(conclude(context, { needs: step, outcome, patch })),
-      name: `conclude/${patch.id}`,
+      name: `${context.phase ?? ""}conclude/${patch.id}`,
       success: Settlement,
     });
   });

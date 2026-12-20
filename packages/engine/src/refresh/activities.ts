@@ -32,6 +32,6 @@ export const assembleActivity = (
   Activity.make({
     error: RefreshError,
     execute: asGitFailure(assemble(context, planned, settlements)),
-    name: "assemble",
+    name: context.phase === "probe" ? "stack-probe" : "assemble",
     success: StackManifest,
   });
