@@ -44,7 +44,7 @@
     "@effect/ai-anthropic": "catalog:",
     "@effect/ai-openai": "catalog:",
     "@effect/platform-bun": "catalog:",
-    "@effect/sql-sqlite-bun": "catalog:",
+    "@effect/sql-libsql": "catalog:",
     "@gkze/carry-es-git": "workspace:*",
     "diff": "catalog:",
     "effect": "catalog:"

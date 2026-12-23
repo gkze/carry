@@ -29,7 +29,7 @@ failures, and checks the combined stack before a separate job publishes it.
   `refs/carry/staging/<run>/*` and moves every ref in one GraphQL `updateRefs`
   mutation with `beforeOid` leases (fails closed unless
   `require-atomic: false`).
-- **Durable resume:** Powered by Effect Workflows in SQLite. Each step and
+- **Durable resume:** Powered by Effect Workflows in libSQL. Each step and
   repair turn is journaled; outages stop unrecorded so rerunning resumes from
   the interrupted step.
 - **Confined repair agents:** Supports Effect AI (default) or optional Pi
@@ -182,7 +182,8 @@ links. Run IDs cannot contain `..` or end in `.` or `.lock`.
 | `repair.maxHistoryChars`     | off      | Restart a long transcript with the opening request and recent notes.               |
 | `repair.priorRuns`           | off      | Include outcomes from up to three recent local manifests.                          |
 | `repair.githubDiscussions`   | off      | Read public issues and PRs linked from relevant upstream commits.                  |
-| `repair.maxTurns`            | `30`     | Max model turns per repair.                                                        |
+| `repair.progressTurns`       | off      | Extra turn cap for resolving conflict files.                                       |
+| `repair.maxTurns`            | `30`     | Base model turns per repair.                                                       |
 
 Carry rejects unknown keys. Keep forge tokens and model keys out of
 `checks.environment`. Each provider reads its own key from `ANTHROPIC_API_KEY`,
@@ -381,6 +382,66 @@ await Effect.runPromise(job.pipe(Effect.provide(BunServices.layer)));
 ```
 
 ---
+
+### Patch authoring from a fork checkout
+
+Use an installed `carry` and set `CARRY_PATCH_CONFIG` to the absolute path of a
+trusted control checkout's `.carry/config.json`. Keep that file available when
+switching branches. Run `carry patch check -c "$CARRY_PATCH_CONFIG"` once to
+cache upstream. This may also report missing local patch branches.
+
+To add the configured trailer before signing, set a repository-local alias. It
+stops on a detached HEAD or an unconfigured branch.
+
+```sh
+git config --local alias.patch-commit '!f() {
+  t=$(carry patch trailer -c "$CARRY_PATCH_CONFIG") &&
+    git commit --trailer "$t" "$@"
+}; f'
+git patch-commit -m 'Adjust the desktop header'
+```
+
+Install [the pre-push example](examples/git/pre-push) in the fork's active hooks
+directory as an executable. If you already use a hook, pass the same stdin to
+each check. The hook validates the exact objects going to configured destination
+branches, including pushes from HEAD. It skips deletions and unrelated refs. It
+reads the cached upstream ref without fetching or editing the checkout. Use
+`--upstream-ref refs/remotes/upstream/main` for a different local baseline.
+Refresh stale refs outside the hook. CI still checks the latest upstream and the
+entire stack.
+
+For a missing or duplicate trailer, amend the single patch commit before
+pushing. `carry patch save` rewrites the local tip and does not preserve a
+commit signature. Use a signed amend when signatures are required.
+
+### Local and remote journals
+
+Carry uses Turso's libSQL client through Effect SQL. Local runs work offline
+with the existing SQLite files and need no credentials or conversion.
+
+For remote persistence, supply both `CARRY_TURSO_URL` (a bare
+`libsql://database-name.turso.io` URL) and `CARRY_TURSO_AUTH_TOKEN` to the CLI
+or the refresh step's environment. Use a dedicated empty database per run and
+one active runner. A run stays bound to the same database, and the database
+records its run identity before the workflow starts. Rotate the token without
+changing the URL. Treat the journal as sensitive because it contains workflow
+inputs, repair messages and check output.
+
+For a retry on an ephemeral runner, restore the checkout at the same path,
+including Git objects, Carry refs and the state directory. Remote SQL stores the
+journal only. Pruning retires local state. Delete remote databases separately
+after their recovery window.
+
+### Incremental conflict repair
+
+Set `repair.progressTurns` to allow extra turns for measurable progress. For
+example, with `maxTurns: 30` and `progressTurns: 12`, clearing markers from six
+original conflict files raises the limit to 36 turns. The ceiling is 42. Carry
+journals the remaining paths with each snapshot, shows the agent up to five at a
+time, and counts only new lows in the remaining file count. Reintroducing and
+clearing the same conflict earns no further turns. Token and cost limits still
+apply. Final checks still scan the full change. Omit the option to keep the
+original fixed turn limit.
 
 ## Repository layout
 

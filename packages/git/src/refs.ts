@@ -213,3 +213,9 @@ export const push = (repository: Repository, request: Push) =>
       ),
     ),
   );
+
+/** Detached heads do not name a patch branch. */
+export const currentBranch = (repository: Repository) =>
+  attempt("read current branch", () =>
+    repository.headDetached() ? undefined : repository.head().name(),
+  );

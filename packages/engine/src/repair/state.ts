@@ -51,6 +51,8 @@ export const Turn = Schema.Struct({
   messages: Schema.Array(Schema.Json),
   /** The model's summary, decline reason, final text, or failure. */
   note: Schema.String,
+  /** Original conflict paths still marked in this snapshot. */
+  remaining: Schema.optionalKey(Schema.Array(Schema.String)),
   /** A message for the next turn to send before the model answers. */
   reminder: Schema.optionalKey(Schema.String),
   /** The worktree after this turn, as a commit on the previous snapshot. */

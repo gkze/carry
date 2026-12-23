@@ -7,7 +7,7 @@ import { Console, Effect, Layer, Option } from "effect";
 import { Command } from "effect/cli";
 
 import { loadConfig, stateDirectory } from "@carry/engine/files";
-import { refresh } from "@carry/engine/program";
+import { journalOptions, refresh } from "@carry/engine/program";
 import { readProgress } from "@carry/engine/report";
 import { githubDiscussions } from "@carry/github/discussions";
 import { githubWorkflow } from "@carry/github/workflows";
@@ -31,6 +31,7 @@ export const refreshCommand = Command.make(
     Effect.gen(function* () {
       const loaded = yield* loadConfig(configFile(options));
       const result = yield* refresh({
+        ...(yield* journalOptions),
         config: loaded.config,
         verifier: githubWorkflow,
         ...(loaded.config.repair === undefined

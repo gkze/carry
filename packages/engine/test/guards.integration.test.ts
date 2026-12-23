@@ -178,9 +178,9 @@ await test("one process holds a state directory, and runs keep their policy", as
   const run1 = Schema.decodeUnknownSync(RunId)("guarded");
   const claim = (digest: string) =>
     Effect.runPromiseExit(
-      claimRun(state, run1, ConfigDigest.make(digest.repeat(64))).pipe(
-        Effect.provide(BunServices.layer),
-      ),
+      claimRun(state, run1, {
+        config: ConfigDigest.make(digest.repeat(64)),
+      }).pipe(Effect.provide(BunServices.layer)),
     );
   assert.ok(Exit.isSuccess(await claim("a")));
   assert.ok(Exit.isSuccess(await claim("a")));

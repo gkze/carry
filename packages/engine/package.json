@@ -14,6 +14,7 @@
     "./effect-agent": "./src/effect-agent.ts",
     "./errors": "./src/errors.ts",
     "./files": "./src/files.ts",
+    "./hooks": "./src/authoring/hooks.ts",
     "./program": "./src/program.ts",
     "./promote": "./src/promote/promote.ts",
     "./refresh": "./src/refresh/refresh.ts",
@@ -29,7 +30,7 @@
   "dependencies": {
     "@carry/domain": "workspace:*",
     "@carry/git": "workspace:*",
-    "@effect/sql-sqlite-bun": "catalog:",
+    "@effect/sql-libsql": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

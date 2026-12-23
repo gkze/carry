@@ -132,6 +132,20 @@ const blobText = (repository: Repository, at: Sha, file: string) => {
   return blob === undefined ? "" : new TextDecoder().decode(blob.content());
 };
 
+/** Compare immutable repair snapshots without following worktree links. */
+export const snapshotMarkers = (
+  repository: Repository,
+  snapshot: Sha,
+  { base, paths }: { readonly base: Sha; readonly paths: readonly string[] },
+) =>
+  attempt("scan snapshot for conflict markers", () =>
+    paths.filter(
+      (file) =>
+        markerCount(blobText(repository, snapshot, file)) >
+        markerCount(blobText(repository, base, file)),
+    ),
+  );
+
 const confined = (
   root: string,
   file: string,

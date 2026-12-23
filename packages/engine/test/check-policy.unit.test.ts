@@ -14,12 +14,18 @@ import {
 await test("checks see only inherited and explicitly allowed variables", () => {
   const env = commandEnvironment(
     {
-      environment: ["CARRY_ALLOWED", "UNSET", "CARRY_WORKFLOW_TOKEN"],
+      environment: [
+        "CARRY_ALLOWED",
+        "UNSET",
+        "CARRY_TURSO_AUTH_TOKEN",
+        "CARRY_WORKFLOW_TOKEN",
+      ],
       timeoutMinutes: 1,
     },
     {
       CARRY_ALLOWED: "visible",
       CARRY_TOKEN: "forge-secret",
+      CARRY_TURSO_AUTH_TOKEN: "journal-secret",
       CARRY_WORKFLOW_TOKEN: "private",
       PATH: "bin",
     },

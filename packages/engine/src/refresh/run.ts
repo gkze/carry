@@ -11,12 +11,13 @@ import { asGitFailure, RunInterrupted } from "#src/errors";
 import { manifestPath, writeManifest } from "#src/files";
 import { Outage } from "#src/outage";
 import type { RepairAgent } from "#src/repair/agent";
+import type { RemoteJournal } from "#src/runtime";
 import { workflowRuntime } from "#src/runtime";
 import { transferPath, writeTransfer } from "#src/transfer";
 import { WorkflowChecks } from "#src/workflows";
 import type { WorkflowVerifier } from "#src/workflows";
 
-import { Refresh, RefreshLive } from "./refresh";
+import { Refresh, RefreshLive, refreshKey } from "./refresh";
 
 export interface RefreshOptions<E = never> extends Pick<
   Parameters<typeof Refresh.execute>[0],
@@ -24,6 +25,7 @@ export interface RefreshOptions<E = never> extends Pick<
 > {
   /** Defaults to none: public remotes and local paths only. */
   readonly credentials?: Layer.Layer<Credentials>;
+  readonly journal?: RemoteJournal;
   readonly verifier?: WorkflowVerifier;
   /**
    * The agent that repairs failing patches when the configuration enables
@@ -44,7 +46,14 @@ export const runRefresh = <E>(
   Effect.gen(function* () {
     const report = yield* Deferred.make<string>();
     const workflow = RefreshLive.pipe(
-      Layer.provideMerge(workflowRuntime(journal)),
+      Layer.provideMerge(
+        workflowRuntime(
+          journal,
+          options.journal === undefined
+            ? undefined
+            : { ...options.journal, owner: refreshKey(options) },
+        ),
+      ),
       Layer.provide(options.agent ?? Layer.empty),
       Layer.provide(options.credentials ?? anonymous),
       Layer.provide(

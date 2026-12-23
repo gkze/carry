@@ -18,7 +18,7 @@ import { committer, GitFailure, keep, workspace } from "#src/run";
 import type { RunContext } from "#src/run";
 import type { Patch } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
-import { commitTree, reset, stage } from "@carry/git/worktree";
+import { snapshotMarkers, commitTree, reset, stage } from "@carry/git/worktree";
 import type { Worktree } from "@carry/git/worktree";
 
 import type { Opening, RepairAgent, TurnResponse } from "./agent";
@@ -89,6 +89,10 @@ export const snapshotWorktree = (
   });
 
 export interface TurnInput {
+  readonly conflicts?: {
+    readonly base: Sha;
+    readonly paths: readonly string[];
+  };
   readonly agent: RepairAgent["Service"];
   /** Every message earlier turns added. */
   readonly history: readonly Schema.Json[];
@@ -215,6 +219,15 @@ export const repairTurn = (context: RunContext, input: TurnInput) =>
       } satisfies Turn;
     const snapshot = yield* snapshotWorktree(context, worktree, input.snapshot);
     return {
+      ...(input.conflicts === undefined
+        ? {}
+        : {
+            remaining: yield* snapshotMarkers(
+              worktree.repository,
+              snapshot,
+              input.conflicts,
+            ),
+          }),
       ...finalState(generated.response),
       messages: generated.response.messages,
       ...(generated.response.usage === undefined

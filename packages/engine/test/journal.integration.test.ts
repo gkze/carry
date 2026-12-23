@@ -4,10 +4,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import * as BunServices from "@effect/platform-bun/BunServices";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 
+import { journalLayer } from "#src/journal";
 import { claimRun } from "#src/state";
 import { ConfigDigest, RunId } from "@carry/domain/identifiers";
 import {
@@ -21,7 +23,7 @@ import {
 const run = RunId.make("first");
 const claim = (state: string, digest: string) =>
   Effect.runPromise(
-    claimRun(state, run, ConfigDigest.make(digest.repeat(64))).pipe(
+    claimRun(state, run, { config: ConfigDigest.make(digest.repeat(64)) }).pipe(
       Effect.provide(BunServices.layer),
     ),
   );
@@ -52,4 +54,26 @@ await test("empty directories permit a pre-marker retry", async (context) => {
   );
   assert.equal(await claim(state, "a"), journalPath(state, run));
   await assert.rejects(claim(state, "b"), /another configuration/u);
+});
+
+await test("a dedicated libSQL journal refuses another run before replay", async (context) => {
+  const state = await fs.mkdtemp(path.join(os.tmpdir(), "carry remote "));
+  context.after(() => fs.rm(state, { force: true, recursive: true }));
+  const file = path.join(state, "journal.db");
+  const open = (owner: string) =>
+    Effect.runPromise(
+      Effect.void.pipe(
+        Effect.provide(
+          journalLayer(file, {
+            authToken: Redacted.make("fixture"),
+            owner,
+            url: pathToFileURL(file).href,
+          }),
+        ),
+      ),
+    );
+  await open("first");
+  await fs.access(file);
+  await open("first");
+  await assert.rejects(open("second"), /another run/u);
 });

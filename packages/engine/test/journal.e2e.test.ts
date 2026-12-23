@@ -44,7 +44,15 @@ await repositoryTest(
     const state = path.join(repositories.checkout, ".git", "carry");
     const first = succeeded(await refreshed(config, "legacy"));
     const database = journalPath(state, runId("legacy"));
-    await fs.rename(database, journalPath(state));
+    // Have Bun SQLite write the shared database that libSQL must replay.
+    const { Database } = await import("bun:sqlite");
+    const legacy = new Database(database);
+    try {
+      legacy.query("VACUUM INTO ?").run(journalPath(state));
+    } finally {
+      legacy.close();
+    }
+    await fs.unlink(database);
     await fs.writeFile(
       path.join(state, "runs", "legacy", "config"),
       configDigest(config),

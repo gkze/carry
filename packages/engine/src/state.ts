@@ -125,7 +125,11 @@ const inspectUnclaimed = (directories: readonly string[]) =>
  * another configuration is refused, so one run's refs, worktrees, and files
  * never mix two policies.
  */
-export const claimRun = (state: string, run: RunId, config: ConfigDigest) =>
+export const claimRun = (
+  state: string,
+  run: RunId,
+  { config, remote }: { config: ConfigDigest; remote?: string | undefined },
+) =>
   Effect.gen(function* () {
     yield* checkRoots(state);
     const directories = [
@@ -148,6 +152,7 @@ export const claimRun = (state: string, run: RunId, config: ConfigDigest) =>
     const marker = typeof recorded === "object" ? recorded.marker : undefined;
     const decision = evaluateClaim({
       config,
+      ...(remote === undefined ? {} : { remote }),
       existing: marker ?? (yield* inspectUnclaimed(directories)),
       pruned: yield* fsService
         .exists(prunedPath(state, run))
@@ -165,7 +170,7 @@ export const claimRun = (state: string, run: RunId, config: ConfigDigest) =>
     if (decision._tag === "Claim")
       yield* writeFileAtomic(
         file,
-        formatRunMarker(config, decision.marker.journal),
+        formatRunMarker(config, decision.marker.journal, remote),
       ).pipe(Effect.mapError(stateFailure(`cannot record run marker ${file}`)));
     return journalPath(state, run);
   });

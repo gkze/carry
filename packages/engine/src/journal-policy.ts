@@ -14,6 +14,7 @@ export type JournalStorage = typeof JournalStorage.Type;
 export const RunMarker = Schema.Struct({
   config: ConfigDigest,
   journal: JournalStorage,
+  remote: Schema.optionalKey(Schema.String),
 });
 export type RunMarker = typeof RunMarker.Type;
 
@@ -45,11 +46,20 @@ export const parseRunMarker = (
 export const formatRunMarker = (
   config: ConfigDigest,
   journal: JournalStorage,
-) => `${JSON.stringify({ config, journal } satisfies RunMarker)}\n`;
+  remote?: string,
+) => {
+  const marker: RunMarker = {
+    config,
+    journal,
+    ...(remote === undefined ? {} : { remote }),
+  };
+  return `${JSON.stringify(marker)}\n`;
+};
 
 export interface ClaimDecisionInput {
   readonly config: ConfigDigest;
   readonly existing: RunMarker | "unmarked" | undefined;
+  readonly remote?: string;
   readonly pruned: boolean;
   readonly run: string;
 }
@@ -77,6 +87,11 @@ export const evaluateClaim = (input: ClaimDecisionInput): ClaimDecision => {
         `run ${input.run}: missing configuration marker for existing state; ` +
         "choose a new run identity",
     };
+  if (input.existing !== undefined && input.existing.remote !== input.remote)
+    return {
+      _tag: "Refuse",
+      reason: `run ${input.run} is bound to another journal`,
+    };
   if (input.existing !== undefined)
     return input.existing.config === input.config
       ? { _tag: "AlreadyClaimed" }
@@ -88,6 +103,10 @@ export const evaluateClaim = (input: ClaimDecisionInput): ClaimDecision => {
         };
   return {
     _tag: "Claim",
-    marker: { config: input.config, journal: "per-run" },
+    marker: {
+      config: input.config,
+      journal: "per-run",
+      ...(input.remote === undefined ? {} : { remote: input.remote }),
+    },
   };
 };

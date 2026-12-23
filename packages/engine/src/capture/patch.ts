@@ -33,7 +33,8 @@ export const lineageProblem = (
   if (tip?.patch !== patch.id)
     return (
       `the tip of ${patch.branch} must carry ` +
-      `${patchIdTrailer}: ${patch.id}`
+      `${patchIdTrailer}: ${patch.id}. For a single local patch commit, ` +
+      `run carry patch save ${patch.id} from the control checkout`
     );
   const stranger = commits.find((entry) => !allowed.has(entry.patch));
   if (stranger !== undefined)

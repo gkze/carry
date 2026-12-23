@@ -8,7 +8,7 @@ import { Console, Effect, Layer, Option } from "effect";
 
 import { describeError, isCarryError } from "@carry/engine/errors";
 import { loadManifest, stateDirectory } from "@carry/engine/files";
-import { refresh } from "@carry/engine/program";
+import { journalOptions, refresh } from "@carry/engine/program";
 import { readProgress } from "@carry/engine/report";
 import { githubDiscussions } from "@carry/github/discussions";
 import { repairAgent } from "@carry/models/agent";
@@ -33,6 +33,7 @@ export const executeRefresh = ({
   Effect.gen(function* () {
     const run = inputs.CARRY_RUN;
     const result = yield* refresh({
+      ...(yield* journalOptions),
       config: loaded.config,
       ...(inputs.CARRY_MANIFEST === undefined
         ? {}

@@ -63,3 +63,15 @@ export const conversation = (
       : undefined;
   return { history, summary };
 };
+
+/** One extra turn per net resolved file, never double count regressions. */
+export const turnLimit = (
+  policy: Pick<RepairPolicy, "maxTurns" | "progressTurns">,
+  initial: number,
+  remaining: readonly number[],
+) =>
+  policy.maxTurns +
+  Math.min(
+    policy.progressTurns ?? 0,
+    initial - remaining.reduce((best, count) => Math.min(best, count), initial),
+  );

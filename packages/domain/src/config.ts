@@ -138,6 +138,7 @@ export const RepairPolicy = Schema.Struct({
   ),
   model: ModelSpec,
   priorRuns: Schema.optionalKey(Schema.Boolean),
+  progressTurns: Schema.optionalKey(PositiveInt),
   stack: Schema.optionalKey(Schema.Boolean),
 });
 export type RepairPolicy = typeof RepairPolicy.Type;

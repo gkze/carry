@@ -30,14 +30,20 @@ import { startStack, finishStack } from "./recover";
  * same configuration resumes it. The host refuses to reuse an identity under
  * another configuration, so one run directory never mixes two policies.
  */
+export const refreshKey = ({
+  config,
+  run,
+  failed,
+}: Pick<RefreshPayload, "config" | "run" | "failed">) => {
+  const key = `${run}:${configDigest(config)}`;
+  return failed === undefined
+    ? key
+    : `${key}/${failed.candidate}/${failed.run}`;
+};
+
 export const Refresh = Workflow.make("CarryRefresh", {
   error: RefreshError,
-  idempotencyKey: ({ config, run, failed }) => {
-    const key = `${run}:${configDigest(config)}`;
-    return failed === undefined
-      ? key
-      : `${key}/${failed.candidate}/${failed.run}`;
-  },
+  idempotencyKey: refreshKey,
   payload: RefreshPayload,
   success: StackManifest,
 });

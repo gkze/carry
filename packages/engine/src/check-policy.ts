@@ -30,7 +30,8 @@ export const commandEnvironment = (
 ) =>
   Object.fromEntries(
     [...inherited, ...policy.environment].flatMap((name) => {
-      if (name === "CARRY_WORKFLOW_TOKEN") return [];
+      if (name === "CARRY_WORKFLOW_TOKEN" || name === "CARRY_TURSO_AUTH_TOKEN")
+        return [];
       const value = source[name];
       return value === undefined ? [] : [[name, value] as const];
     }),

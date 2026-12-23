@@ -95,3 +95,35 @@ await test("claim policy guards pruned identities and config changes", () => {
   assert.equal(reusedLeftover._tag, "Refuse");
   assert.match(reusedLeftover.reason, /already pruned/u);
 });
+
+await test("a remote journal cannot silently replace a local run or switch URL", () => {
+  const input = {
+    config: digestA,
+    existing: { config: digestA, journal: "per-run" as const },
+    pruned: false,
+    run: "daily",
+  };
+  const remote = "libsql://daily.turso.io";
+  const encoded = formatRunMarker(digestA, "per-run", remote);
+  const parsed = parseRunMarker(encoded);
+  assert.ok(Result.isSuccess(parsed));
+  assert.deepEqual(parsed.success, { ...input.existing, remote });
+  assert.equal(
+    evaluateClaim({
+      ...input,
+      existing: parsed.success,
+      remote: "libsql://other.turso.io",
+    })._tag,
+    "Refuse",
+  );
+  assert.equal(evaluateClaim({ ...input, remote })._tag, "Refuse");
+  assert.equal(
+    evaluateClaim({ ...input, existing: { ...input.existing, remote } })._tag,
+    "Refuse",
+  );
+  assert.equal(
+    evaluateClaim({ ...input, existing: { ...input.existing, remote }, remote })
+      ._tag,
+    "AlreadyClaimed",
+  );
+});

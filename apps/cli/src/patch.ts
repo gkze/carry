@@ -3,6 +3,7 @@
  */
 import path from "node:path";
 
+import { stdin } from "bun";
 import { Console, Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 
@@ -12,7 +13,9 @@ import {
   newPatch,
   savePatch,
 } from "@carry/engine/authoring";
+import { AuthoringError } from "@carry/engine/errors";
 import { loadConfig, loadManifest } from "@carry/engine/files";
+import { checkPush, commitTrailer } from "@carry/engine/hooks";
 
 import {
   config,
@@ -125,6 +128,44 @@ export const patchCommand = Command.make("patch").pipe(
     patchNewCommand,
     patchSaveCommand,
     patchCheckCommand,
+    Command.make("trailer", { config, repository }, (options) =>
+      Effect.gen(function* () {
+        const loaded = yield* loadConfig(configFile(options));
+        yield* Console.log(
+          yield* commitTrailer({
+            config: loaded.config,
+            repository: options.repository,
+          }),
+        );
+      }),
+    ).pipe(
+      Command.withDescription("Print the current patch branch's Git trailer."),
+    ),
+    Command.make(
+      "pre-push",
+      {
+        config,
+        repository,
+        upstreamRef: Flag.String("upstream-ref").pipe(
+          Flag.withAlias("u"),
+          Flag.withDefault("refs/carry/authoring/upstream"),
+        ),
+      },
+      (options) =>
+        Effect.gen(function* () {
+          const loaded = yield* loadConfig(configFile(options));
+          const updates = yield* Effect.tryPromise({
+            catch: () =>
+              new AuthoringError({ reason: "cannot read pre-push input" }),
+            try: () => stdin.text(),
+          });
+          yield* checkPush({ ...options, config: loaded.config, updates });
+        }),
+    ).pipe(
+      Command.withDescription(
+        "Validate pushed patch refs offline from Git pre-push stdin.",
+      ),
+    ),
     patchAcceptCommand,
   ]),
 );

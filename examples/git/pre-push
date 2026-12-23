@@ -1,0 +1,4 @@
+#!/bin/sh
+# Use an installed Carry and a trusted config outside the patch checkout.
+set -eu
+exec carry patch pre-push -c "${CARRY_PATCH_CONFIG:?set CARRY_PATCH_CONFIG}"

@@ -111,3 +111,42 @@ for (const limited of [false, true]) {
     },
   );
 }
+
+await repositoryTest(
+  "resolving a file earns a journaled follow-up turn",
+  async (repositories) => {
+    await conflict(repositories);
+    const { configure, run } = harness(repositories);
+    const model = scripted([
+      {
+        calls: [
+          {
+            name: "write_file",
+            params: { content: "A1\na2\nmerged\n", path: "a.txt" },
+          },
+        ],
+      },
+      submit("A1\na2\nmerged\n"),
+    ]);
+    const config = configure({
+      repair: { maxTurns: 1, model: "anthropic/scripted", progressTurns: 1 },
+    });
+    const execute = () =>
+      run(
+        refresh({
+          agent: model.agent,
+          config,
+          repository: repositories.checkout,
+          run: runId("progress"),
+        }),
+      );
+    const first = succeeded(await execute());
+    assert.equal(model.prompts.length, 2);
+    assert.match(
+      JSON.stringify(model.prompts[1]),
+      /Original conflicts cleared/u,
+    );
+    assert.deepEqual(succeeded(await execute()).manifest, first.manifest);
+    assert.equal(model.prompts.length, 2);
+  },
+);

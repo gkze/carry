@@ -9,6 +9,7 @@ import { Effect, Exit, FileSystem, Schema } from "effect";
 import { PatchId } from "@carry/domain/identifiers";
 import { checkPatches, newPatch, savePatch } from "@carry/engine/authoring";
 import { anonymous } from "@carry/engine/credentials";
+import { checkPush, commitTrailer } from "@carry/engine/hooks";
 import { prune, refresh } from "@carry/engine/program";
 import {
   commit,
@@ -53,12 +54,28 @@ await repositoryTest(
       ),
     );
     assert.match(before[0]?.problem ?? "", /must carry Patch-Id: fresh/u);
+    assert.equal(
+      succeeded(await run(commitTrailer({ config, repository: checkout }))),
+      "Patch-Id: fresh",
+    );
+    const push = (tip: string) =>
+      run(
+        checkPush({
+          config,
+          repository: checkout,
+          updates: `HEAD ${tip} refs/heads/patches/fresh ${upstream}\n`,
+          upstreamRef: "refs/carry/authoring/upstream",
+        }),
+      );
+    const unmarked = await git(checkout, "rev-parse", "HEAD");
     const saved = succeeded(
       await run(
         savePatch({ config, id: patchId("fresh"), repository: checkout }),
       ),
     );
     assert.ok(saved.changed);
+    succeeded(await push(saved.commit));
+    assert.ok(Exit.isFailure(await push(unmarked)));
     assert.match(
       await git(checkout, "log", "-1", "--format=%B", "patches/fresh"),
       /Patch-Id: fresh/u,
