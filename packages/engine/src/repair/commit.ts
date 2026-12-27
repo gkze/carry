@@ -5,23 +5,18 @@
  * never trusted alone.
  *
  * An adopted revision ships only within the patch's scope: the paths its
- * current revision changes, plus paths a regeneration rule covers. A revision
- * that changes anything else, or that no configured check covers, is proposed
- * for review instead, because nothing but the model vouches for it.
+ * current revision changes, plus regeneration and JSON rules.
+ * Other changes and unchecked revisions require review.
  */
 import { Effect } from "effect";
 
+import { adaptationReviewReason, outsideScope } from "#src/adaptation";
 import { patchMessage } from "#src/messages";
-import { adaptationReviewReason, inScope } from "#src/replay";
 import { committer, keep, workspace } from "#src/run";
 import type { RunContext } from "#src/run";
 import { checked } from "#src/steps";
 import type { Patch } from "@carry/domain/config";
-import {
-  changedPaths,
-  commit as readCommit,
-  diffPaths,
-} from "@carry/git/history";
+import { commit as readCommit, diffPaths } from "@carry/git/history";
 import { commitTree, conflictMarkers, reset } from "@carry/git/worktree";
 
 import type { Adoption, NeedsRepair } from "./state";
@@ -74,10 +69,14 @@ export const adoptRepair = (context: RunContext, input: AdoptInput) =>
     });
     if (result._tag === "Failed")
       return { ...result, _tag: "VerificationFailed" } satisfies Adoption;
-    const allowed = yield* changedPaths(repository, needs.source);
-    const outside = changed.filter(
-      (file) => !inScope(allowed, config.regenerate, file),
-    );
+    const outside = yield* outsideScope({
+      base: needs.base,
+      commit,
+      config,
+      patch,
+      repository,
+      source: needs.source,
+    });
     const review = adaptationReviewReason(config, patch, outside);
     return {
       _tag: "Adopted",

@@ -268,3 +268,21 @@ export const createCommit = (repository: Repository, spec: NewCommit) =>
       parents: [...spec.parents],
     }),
   ).pipe(Effect.flatMap((id) => toSha("commit", id)));
+
+const regularMode = 0o10_0644;
+
+/** Read only ordinary, non-executable UTF-8 files for structural checks. */
+export const regularText = (repository: Repository, id: Sha, file: string) =>
+  attempt(`read regular file ${file} at ${id}`, () => {
+    const entry = repository.getCommit(id).tree().getPath(file);
+    if (entry?.filemode() !== regularMode) return;
+    const bytes = entry.toObject(repository).peelToBlob().content();
+    try {
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+        bytes,
+      );
+    } catch {
+      // Invalid UTF-8 cannot qualify for a structural repair.
+      return "";
+    }
+  });

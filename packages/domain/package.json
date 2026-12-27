@@ -7,6 +7,7 @@
   "exports": {
     "./config": "./src/config.ts",
     "./identifiers": "./src/identifiers.ts",
+    "./json-repair": "./src/json-repair.ts",
     "./plan": "./src/plan.ts",
     "./repair": "./src/repair.ts",
     "./settlement": "./src/settlement.ts",

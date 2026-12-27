@@ -7,7 +7,7 @@
  */
 import { Effect } from "effect";
 
-import type { CarryConfig, Patch, Regeneration } from "@carry/domain/config";
+import type { Regeneration } from "@carry/domain/config";
 import type { Sha } from "@carry/domain/identifiers";
 import { commit as readCommit } from "@carry/git/history";
 import type { Identity } from "@carry/git/history";
@@ -73,31 +73,6 @@ export const inScope = (
   rules: readonly Regeneration[],
   file: string,
 ) => allowed.includes(file) || rulesFor(rules, file).length > 0;
-
-/**
- * Why an adapted revision must wait for human review rather than ship directly,
- * or `undefined` when it is permitted to ship. Enforced identically during
- * repair adoption and zero-trust promotion verification.
- */
-export const adaptationReviewReason = (
-  config: Pick<CarryConfig, "verify" | "workflows">,
-  patch: Pick<Patch, "sensitive" | "verify" | "workflows">,
-  outside: readonly string[],
-): string | undefined => {
-  if (outside.length > 0) {
-    const files = outside.join(", ");
-    return `the adaptation changes paths the patch does not: ${files}`;
-  }
-  if (
-    patch.verify.length === 0 &&
-    config.verify.length === 0 &&
-    patch.workflows === undefined &&
-    config.workflows === undefined
-  )
-    return "no configured check covers the adaptation";
-  if (patch.sensitive) return "the patch is sensitive";
-  return undefined;
-};
 
 /** Canonical commit message for a post-verification path-stripping commit. */
 export const stripCommitMessage = "carry: strip configured paths\n";

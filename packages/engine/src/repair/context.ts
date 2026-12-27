@@ -93,6 +93,9 @@ export const gatherContext = (input: ContextInput) =>
       failure: input.failure,
       patch: {
         id: input.patch.id,
+        ...(input.patch.jsonRepairs === undefined
+          ? {}
+          : { jsonRepairs: input.patch.jsonRepairs }),
         sensitive: input.patch.sensitive,
         ...(input.patch.description === undefined
           ? {}

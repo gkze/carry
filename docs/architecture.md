@@ -371,8 +371,18 @@ worktree, conflict markers included. The workflow then runs:
 3. **`conclude/<id>`** ([`conclude.ts`](../packages/engine/src/conclude.ts))
    settles the recorded verdict. A pass ships `Adapted`. It is proposed for
    review instead when the patch is sensitive, when the revision changes paths
-   outside the patch and its regeneration rules, or when no check covers it.
-   Anything else holds the patch with the reason.
+   outside the patch and its regeneration or JSON repair rules, or when no check
+   covers it. Anything else holds the patch with the reason.
+
+A patch can declare `jsonRepairs` for exact repository paths. Every rule
+requires patch-level verification. A `hex` rule names nested object `keys` and
+permits only a same-width lowercase hexadecimal substitution. The patch check
+must verify the value against its inputs. An `insert` rule supplies the exact
+`entry` to add to a root array and a string identity field `key` that must be
+new. Both require ordinary non-executable UTF-8 files in compact or two-space
+JSON with unchanged formatting. Refresh and promotion compare the Git trees
+independently. The constraints still apply to adaptations after the file becomes
+part of the patch.
 
 Because turns are activities, a resumed run replays completed turns from the
 journal without repeating completed calls. Because each turn restores its

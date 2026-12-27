@@ -7,7 +7,7 @@
  *
  * What promotion cannot re-derive it bounds instead. An adapted revision must
  * sit on its derived base, carry its patch's message and author, and change
- * only paths the patch already changes or a regeneration rule covers. Paths a
+ * only paths the patch or its repair or regeneration rules cover. Paths a
  * regeneration command rewrote are taken as the refresh wrote them, and only
  * where a replay actually conflicted in a path a rule covers. Checks are the
  * refresh's attestation; promotion cannot re-run them without running

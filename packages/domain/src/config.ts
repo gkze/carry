@@ -1,8 +1,6 @@
 /*
- * Evolution: `version` names the document format. Fields added later are
- * optional with defaults, so an older document keeps decoding under the same
- * version. A change an older document cannot express takes a new version and a
- * migration in `decodeConfig`, never a silent reinterpretation.
+ * Optional fields preserve older documents. Incompatible changes require
+ * a version bump and a migration in decodeConfig.
  */
 import { createHash } from "node:crypto";
 
@@ -14,6 +12,7 @@ import {
   distinctForkRefs,
   PatchId,
 } from "./identifiers";
+import { JsonRepair } from "./json-repair";
 import { WorkflowSelection } from "./workflows";
 
 const none = <A>() => Effect.succeed<readonly A[]>([]);
@@ -35,6 +34,7 @@ export const Patch = Schema.Struct({
    */
   droppable: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(no)),
   id: PatchId,
+  jsonRepairs: Schema.optionalKey(Schema.NonEmptyArray(JsonRepair)),
   /** Patches this one is built on; they apply first and form its base. */
   requires: Schema.Array(PatchId).pipe(
     Schema.withDecodingDefaultKey(none<string>()),

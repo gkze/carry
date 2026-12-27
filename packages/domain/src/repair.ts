@@ -7,6 +7,7 @@ import { Schema } from "effect";
 
 import { Command } from "./config";
 import { PatchId, Sha } from "./identifiers";
+import { JsonRepair } from "./json-repair";
 
 /**
  * `partial` means the source was read but bounded or filtered; `unavailable`
@@ -48,6 +49,7 @@ export const RepairRequest = Schema.Struct({
   patch: Schema.Struct({
     description: Schema.optionalKey(Schema.String),
     id: PatchId,
+    jsonRepairs: Schema.optionalKey(Schema.NonEmptyArray(JsonRepair)),
     sensitive: Schema.Boolean,
   }),
   source: Schema.Struct({

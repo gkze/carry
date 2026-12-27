@@ -95,8 +95,10 @@ run. A failed refresh leaves the published branch untouched.
 | `Subsumed` | Changes are already in the base; no commit is emitted and dependents keep building.  |
 
 Adaptations wait on `carry/review/<id>` instead of shipping when a patch is
-`sensitive`, touches files outside its original paths, or has no check covering
-it.
+`sensitive`, lacks checks, or changes files beyond its original paths and
+configured rules. A patch with local checks can use
+[`jsonRepairs`](docs/architecture.md) to allow one specific hash field update or
+an exact array entry insertion in a named file.
 
 ---
 

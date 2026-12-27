@@ -2,21 +2,17 @@
  * Bounds on what promotion cannot replay. A patch branch must still hold the
  * revision the refresh applied, and an adapted revision must sit on its
  * derived base, carry its patch's message and author, and change only paths
- * the patch already changes or a regeneration rule covers.
+ * the patch already changes or a regeneration or JSON repair rule covers.
  */
 import { Effect } from "effect";
 
+import { adaptationReviewReason, outsideScope } from "#src/adaptation";
 import { patchMessage } from "#src/messages";
-import { adaptationReviewReason, inScope } from "#src/replay";
 import { carryIdentity } from "#src/run";
 import type { Patch } from "@carry/domain/config";
 import type { PatchId, Sha } from "@carry/domain/identifiers";
 import type { Settlement } from "@carry/domain/settlement";
-import {
-  changedPaths,
-  diffPaths,
-  commit as readCommit,
-} from "@carry/git/history";
+import { commit as readCommit } from "@carry/git/history";
 import type { Identity } from "@carry/git/history";
 
 import { invalid, onDerivedBase } from "./replay";
@@ -71,12 +67,14 @@ export const checkAdapted = (
       return yield* invalid(
         `${settlement.commit} is not presented as ${patch.id}`,
       );
-    const allowed = yield* changedPaths(repository, settlement.source);
-    const outside = (yield* diffPaths(
-      repository,
+    const outside = yield* outsideScope({
       base,
-      settlement.commit,
-    )).filter((file) => !inScope(allowed, context.config.regenerate, file));
+      commit: settlement.commit,
+      config: context.config,
+      patch,
+      repository,
+      source: settlement.source,
+    });
     const { config, manifest } = context;
     const checks =
       manifest.recoveredFrom === undefined
