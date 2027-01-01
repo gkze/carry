@@ -19,20 +19,29 @@ import { lineage } from "#src/lineage";
 import { stackMessage } from "#src/messages";
 import { applyStrip } from "#src/replay";
 import { carryIdentity } from "#src/run";
-import { isShipped, proposalOf } from "@carry/domain/settlement";
-import type { StackManifest } from "@carry/domain/settlement";
+import type { PatchId, Sha } from "@carry/domain/identifiers";
+import {
+  isReviewManifest,
+  isShipped,
+  proposalOf,
+} from "@carry/domain/settlement";
+import type {
+  PromotionManifest,
+  ReviewManifest,
+  StackManifest,
+} from "@carry/domain/settlement";
 import { isAncestor } from "@carry/git/history";
 
 import { deriving, invalid, replayed } from "./replay";
 import type { Derivation, Deriving } from "./replay";
-import { checkSettlement } from "./settlement";
+import { checkProposal, checkSettlement } from "./settlement";
 
 export type { Derivation, Fetched } from "./replay";
 
 /** The candidate must be upstream plus the listed stack, each replayed. */
-const checkStack = (context: Deriving) =>
+const checkStack = (context: Deriving, manifest: StackManifest) =>
   Effect.gen(function* () {
-    const { manifest, settled } = context;
+    const { settled } = context;
     if (
       manifest.recoveredFrom !== undefined &&
       (manifest.previous !== manifest.recoveredFrom ||
@@ -90,6 +99,24 @@ const checkStack = (context: Deriving) =>
       );
   });
 
+const checkReviewProposals = (context: Deriving, manifest: ReviewManifest) =>
+  Effect.forEach(
+    manifest.proposals,
+    (item) =>
+      Effect.gen(function* () {
+        if (!context.patches.has(item.patch))
+          return yield* invalid(`${item.patch} is not configured`);
+        const base = yield* checkProposal(context, item.patch, item.proposal);
+        if (base !== item.base)
+          return yield* invalid(
+            `proposal ${item.proposal} base ${base} ` +
+              `does not match ${item.base}`,
+          );
+        return [item.patch, base] as const;
+      }),
+    { concurrency: 1 },
+  );
+
 export const derive = (input: Derivation) =>
   Effect.gen(function* () {
     const { config, fetched, manifest, worktree } = input;
@@ -106,21 +133,37 @@ export const derive = (input: Derivation) =>
       );
     const context = yield* deriving(input);
     // Settlement derivation reuses one worktree, so checks stay sequential.
-    yield* Effect.forEach(
+    const settledBases = yield* Effect.forEach(
       manifest.settlements,
-      (settlement) => checkSettlement(context, settlement),
-      { concurrency: 1, discard: true },
+      (settlement) =>
+        checkSettlement(context, settlement).pipe(
+          Effect.map((base) =>
+            base === undefined
+              ? undefined
+              : ([settlement.patch, base] as const),
+          ),
+        ),
+      { concurrency: 1 },
     );
-    yield* checkStack(context);
+    const baseEntries = settledBases.filter(
+      (entry): entry is readonly [PatchId, Sha] => entry !== undefined,
+    );
+    if (isReviewManifest(manifest)) {
+      const verified = yield* checkReviewProposals(context, manifest);
+      return new Map<PatchId, Sha>([...baseEntries, ...verified]);
+    }
+    yield* checkStack(context, manifest);
+    return new Map<PatchId, Sha>(baseEntries);
   });
 
 /** Every commit a manifest names, for transferring it between machines. */
-export const manifestCommits = (manifest: StackManifest) => [
+export const manifestCommits = (manifest: PromotionManifest) => [
   ...new Set([
-    manifest.candidate,
+    ...(isReviewManifest(manifest)
+      ? manifest.proposals.flatMap(({ base, proposal }) => [base, proposal])
+      : [manifest.candidate, ...manifest.stack.map(({ commit }) => commit)]),
     manifest.upstream,
     ...(manifest.previous === undefined ? [] : [manifest.previous]),
-    ...manifest.stack.map(({ commit }) => commit),
     ...manifest.settlements.flatMap((entry) => {
       const proposed = proposalOf(entry);
       return [

@@ -97,8 +97,8 @@ run. A failed refresh leaves the published branch untouched.
 Adaptations wait on `carry/review/<id>` instead of shipping when a patch is
 `sensitive`, lacks checks, or changes files beyond its original paths and
 configured rules. A patch with local checks can use
-[`jsonRepairs`](docs/architecture.md) to allow one specific hash field update or
-an exact array entry insertion in a named file.
+[`jsonRepairs`](docs/architecture.md) to allow specific hash field updates or
+exact array entry insertions in a named file.
 
 ---
 
@@ -267,14 +267,27 @@ This workflow does not grant sandbox write access. Do not add a fork write token
 to refresh to enable [hosted verification](docs/hosted-verification.md).
 
 Refresh emits step summaries, annotations, and outputs (`candidate`, `manifest`,
-`transfer`, `run`, `adapted`, `held`, `dropped`, `subsumed`). Promotion outputs
-`promotion` (`Promoted` / `AlreadyPromoted`) and `guarantee` (`atomic` /
-`checked` / `unchanged`).
+`transfer`, `run`, `adapted`, `held`, `dropped`, `reviews`, `subsumed`). When a
+blocked refresh still produced review-gated adaptations, it writes
+`reviews.json` and `transfer.git` and sets `reviews` so promotion can publish
+`carry/review/<id>` and `carry/review-base/<id>` without moving the published
+branch. Promotion outputs `promotion` (`Promoted` / `AlreadyPromoted`),
+`guarantee` (`atomic` / `checked` / `unchanged`), and `reviews`.
 
 To keep one issue updated for held and dropped patches, copy
 [`attention.yml`](examples/github/attention.yml) into the fork's
 `.github/workflows/` directory. Call it as shown in the file header after a
 successful refresh. Only that job needs `issues: write`.
+
+To open and update one pull request per review-gated adaptation (comparing
+`carry/review/<id>` against `carry/review-base/<id>` so the diff shows only the
+adapted patch commit), copy [`review-prs.yml`](examples/github/review-prs.yml)
+into `.github/workflows/` and call it after `promote`. Only that job needs
+`pull-requests: write`. To accept a review PR directly from GitHub by clicking
+**Approve**, also copy [`review-accept.yml`](examples/github/review-accept.yml)
+into `.github/workflows/`; it verifies the owner approval and reviewed commit
+SHA before atomically advancing the patch branch with `CARRY_PUSH_TOKEN`,
+closing the PR, and dispatching a fresh Carry run.
 
 ### 3. Command line
 

@@ -30,6 +30,7 @@ jobs:
       run: ${{ steps.refresh.outputs.run }}
       held: ${{ steps.refresh.outputs.held }}
       dropped: ${{ steps.refresh.outputs.dropped }}
+      reviews: ${{ steps.refresh.outputs.reviews }}
     steps:
       - name: Check out the control branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,9 +72,14 @@ jobs:
           include-hidden-files: true
 
   promote:
+    if: >-
+      always() && (needs.refresh.result == 'success' ||
+      needs.refresh.outputs.reviews != '')
     needs: refresh
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      reviews: ${{ steps.promote.outputs.reviews }}
     steps:
       - name: Check out the control branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,13 +95,15 @@ jobs:
           name: carry-run
           path: ${{ runner.temp }}/carry-run
 
-      - name: Publish the stack
+      - name: Publish the stack or review refs
+        id: promote
         uses: gkze/carry@<sha>
         with:
           command: promote
-          manifest:
-            ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run
-            }}/manifest.json
+          manifest: >-
+            ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run }}/${{
+            needs.refresh.result == 'success' && 'manifest.json' ||
+            'reviews.json' }}
           transfer:
             ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run
             }}/transfer.git

@@ -85,25 +85,35 @@ const retry = (
       exitCode: failure.exitCode,
     });
     if (owner === undefined) return entries;
-    const settled = new Map(entries.map((entry) => [entry.patch, entry]));
-    for (const patch of plan.order.filter(
+    const affected = plan.order.filter(
       ({ id }) =>
         id === owner || plan.closure.get(id)?.includes(owner) === true,
-    )) {
-      const dependencies = plan.closure.get(patch.id) ?? [];
-
-      const result = yield* settlePatch(
-        { ...context, phase: "stack/" },
-        {
-          dependencies,
-          patch: patch.id === owner ? withProbe(patch, probe) : patch,
-          settled,
-        },
-      );
-      if (patch.id === owner && result._tag !== "Adapted") return entries;
-      settled.set(patch.id, result);
-    }
-    return entries.map((entry) => settled.get(entry.patch) ?? entry);
+    );
+    const updated = yield* Effect.reduce(
+      affected,
+      (): ReadonlyMap<Settlement["patch"], Settlement> | undefined =>
+        new Map(entries.map((entry) => [entry.patch, entry])),
+      (settled, patch) =>
+        settled === undefined
+          ? Effect.undefined
+          : settlePatch(
+              { ...context, phase: "stack/" },
+              {
+                dependencies: plan.closure.get(patch.id) ?? [],
+                patch: patch.id === owner ? withProbe(patch, probe) : patch,
+                settled,
+              },
+            ).pipe(
+              Effect.map((result) =>
+                patch.id === owner && result._tag !== "Adapted"
+                  ? undefined
+                  : new Map([...settled, [patch.id, result] as const]),
+              ),
+            ),
+    );
+    return updated === undefined
+      ? entries
+      : entries.map((entry) => updated.get(entry.patch) ?? entry);
   });
 
 export const finishStack = (

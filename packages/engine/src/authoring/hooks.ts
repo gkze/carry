@@ -38,22 +38,26 @@ export const checkPush = (
     if (updates === undefined) return yield* fail("malformed pre-push input");
     const plan = yield* planned(input.config);
     const repository = yield* open(input.repository);
-    for (const { ref, tip } of updates) {
-      const patch = plan.order.find((entry) => branchRef(entry) === ref);
-      if (patch !== undefined) {
-        const found = yield* lineage(repository, tip);
-        const problem = lineageProblem(patch, plan, found);
-        if (problem !== undefined) return yield* fail(problem);
-        const upstream = yield* target(repository, input.upstreamRef);
-        if (upstream === undefined)
-          return yield* fail(
-            `missing ${input.upstreamRef}. Run carry patch check first`,
-          );
-        if (!(yield* isAncestor(repository, found.boundary, upstream)))
-          return yield* fail(
-            `${patch.branch} is not based on cached upstream. ` +
-              "Refresh with carry patch check and rebase",
-          );
-      }
-    }
+    yield* Effect.forEach(
+      updates,
+      ({ ref, tip }) =>
+        Effect.gen(function* () {
+          const patch = plan.order.find((entry) => branchRef(entry) === ref);
+          if (patch === undefined) return;
+          const found = yield* lineage(repository, tip);
+          const problem = lineageProblem(patch, plan, found);
+          if (problem !== undefined) return yield* fail(problem);
+          const upstream = yield* target(repository, input.upstreamRef);
+          if (upstream === undefined)
+            return yield* fail(
+              `missing ${input.upstreamRef}. Run carry patch check first`,
+            );
+          if (!(yield* isAncestor(repository, found.boundary, upstream)))
+            return yield* fail(
+              `${patch.branch} is not based on cached upstream. ` +
+                "Refresh with carry patch check and rebase",
+            );
+        }),
+      { concurrency: 1, discard: true },
+    );
   }).pipe(asGitFailure);

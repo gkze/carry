@@ -13,8 +13,8 @@ import { Effect } from "effect";
 
 import type { CarryConfig } from "@carry/domain/config";
 import type { PatchId } from "@carry/domain/identifiers";
-import { proposalOf } from "@carry/domain/settlement";
-import type { StackManifest } from "@carry/domain/settlement";
+import { isReviewManifest, proposalOf } from "@carry/domain/settlement";
+import type { PromotionManifest } from "@carry/domain/settlement";
 import { commit as readCommit, createCommit, parent } from "@carry/git/history";
 import { setRef } from "@carry/git/refs";
 import { open } from "@carry/git/repository";
@@ -113,7 +113,7 @@ export const checkPatches = (input: {
 export interface AcceptProposal {
   readonly config: CarryConfig;
   readonly id: PatchId;
-  readonly manifest: StackManifest;
+  readonly manifest: PromotionManifest;
   readonly repository: string;
 }
 
@@ -128,11 +128,14 @@ export const acceptProposal = (input: AcceptProposal) =>
     const { config, manifest } = input;
     const patch = yield* configured(config, input.id);
     const plan = yield* planned(config);
-    const settlement = manifest.settlements.find(
-      (entry) => entry.patch === patch.id,
-    );
-    const proposal =
-      settlement === undefined ? undefined : proposalOf(settlement);
+    const proposal = isReviewManifest(manifest)
+      ? manifest.proposals.find((entry) => entry.patch === patch.id)?.proposal
+      : (() => {
+          const settlement = manifest.settlements.find(
+            (entry) => entry.patch === patch.id,
+          );
+          return settlement === undefined ? undefined : proposalOf(settlement);
+        })();
     if (proposal === undefined)
       return yield* fail(
         `run ${manifest.run} proposed nothing for ${patch.id}`,

@@ -9,26 +9,28 @@ import path from "node:path";
 
 import { Effect } from "effect";
 
-import type { StackManifest } from "@carry/domain/settlement";
+import type { PromotionManifest } from "@carry/domain/settlement";
 import { fetchPattern, push } from "@carry/git/refs";
 import { initBare, open } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
 
 import { manifestCommits } from "./derive/derive";
-import { runDirectory } from "./report";
+import { runTransferPath } from "./files";
 
 /** Where commits are named inside a transfer repository. */
 const transferPrefix = "refs/carry/transfer/";
 
 /** The transfer repository a run writes beside its manifest. */
-export const transferPath = (state: string, manifest: StackManifest) =>
-  path.join(runDirectory(state, manifest.run), "transfer.git");
+export const transferPath = (
+  state: string,
+  manifest: Pick<PromotionManifest, "run">,
+) => runTransferPath(state, manifest.run);
 
 /** Write every commit `manifest` names into a bare repository at `target`. */
 export const writeTransfer = (
   repository: string,
   target: string,
-  manifest: StackManifest,
+  manifest: PromotionManifest,
 ) =>
   Effect.gen(function* () {
     yield* initBare(target);

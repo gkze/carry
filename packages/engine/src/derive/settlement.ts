@@ -31,12 +31,14 @@ type Tagged<Tag extends Settlement["_tag"]> = Extract<
   { readonly _tag: Tag }
 >;
 
-const proposal = (context: Deriving, patch: PatchId, commit: Sha) =>
+/** Verify a review proposal sits on its derived base and carries `patch`. */
+export const checkProposal = (context: Deriving, patch: PatchId, commit: Sha) =>
   Effect.gen(function* () {
-    yield* onDerivedBase(context, patch, commit);
+    const base = yield* onDerivedBase(context, patch, commit);
     const { message } = yield* readCommit(context.worktree.repository, commit);
     if (trailerValues(message, patchIdTrailer).join(",") !== patch)
       return yield* invalid(`proposal ${commit} does not carry ${patch}`);
+    return base;
   });
 
 const checkAccepted = (
@@ -111,14 +113,17 @@ const checkSubsumed = (
       );
   });
 
-/** Check one settlement of the manifest. */
+/** Check one settlement of the manifest; returns the proposal's base if any. */
 export const checkSettlement = (context: Deriving, settlement: Settlement) =>
   Effect.gen(function* () {
     const patch = context.patches.get(settlement.patch);
     if (patch === undefined)
       return yield* invalid(`${settlement.patch} is not configured`);
     const proposed = proposalOf(settlement);
-    if (proposed !== undefined) yield* proposal(context, patch.id, proposed);
+    const proposalBase =
+      proposed === undefined
+        ? undefined
+        : yield* checkProposal(context, patch.id, proposed);
     switch (settlement._tag) {
       case "Dropped": {
         if (!patch.droppable)
@@ -142,4 +147,5 @@ export const checkSettlement = (context: Deriving, settlement: Settlement) =>
         break;
       }
     }
+    return proposalBase;
   });

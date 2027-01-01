@@ -7,7 +7,13 @@
 import { Console, Effect, Layer, Option } from "effect";
 
 import { describeError, isCarryError } from "@carry/engine/errors";
-import { loadManifest, stateDirectory } from "@carry/engine/files";
+import {
+  loadManifest,
+  loadReviewManifest,
+  reviewsPath,
+  runTransferPath,
+  stateDirectory,
+} from "@carry/engine/files";
 import { journalOptions, refresh } from "@carry/engine/program";
 import { readProgress } from "@carry/engine/report";
 import { githubDiscussions } from "@carry/github/discussions";
@@ -16,6 +22,7 @@ import { repairAgent } from "@carry/models/agent";
 import type { CommandInputs, StepContext } from "./context";
 import {
   annotations,
+  blockedReviewOutputs,
   failureSummary,
   refreshOutputs,
   renderOutputs,
@@ -70,6 +77,22 @@ export const executeRefresh = ({
               }),
             ),
           );
+          const reviewFile = reviewsPath(directory, run);
+          const reviews = yield* loadReviewManifest(reviewFile).pipe(
+            Effect.option,
+          );
+          if (Option.isSome(reviews))
+            yield* append(
+              inputs.GITHUB_OUTPUT,
+              renderOutputs(
+                blockedReviewOutputs(
+                  reviews.value,
+                  reviewFile,
+                  runTransferPath(directory, reviews.value.run),
+                ),
+                delimiter,
+              ),
+            );
         }).pipe(Effect.ignore),
       ),
     );

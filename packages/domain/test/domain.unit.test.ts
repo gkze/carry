@@ -12,7 +12,14 @@ import {
 import type { CarryConfigInput } from "@carry/domain/config";
 import { BranchName, PatchId, RunId } from "@carry/domain/identifiers";
 import { plan, settlementBatches } from "@carry/domain/plan";
-import { checkCoverage, StackManifest } from "@carry/domain/settlement";
+import {
+  checkCoverage,
+  checkReviewCoverage,
+  isReviewManifest,
+  PromotionManifest,
+  StackManifest,
+} from "@carry/domain/settlement";
+import type { ReviewManifest } from "@carry/domain/settlement";
 
 const patch = Schema.decodeSync(Patch);
 const id = Schema.decodeSync(PatchId);
@@ -222,6 +229,55 @@ await test("fork destinations cannot share or shadow a Git ref", () => {
   assert.ok(Exit.isFailure(forkConfig("p/a", "p/b")));
   assert.ok(Exit.isFailure(forkConfig("main", "p/a")));
   assert.ok(Exit.isFailure(forkConfig("main", "carry/review/a")));
+  assert.ok(Exit.isFailure(forkConfig("main", "carry/review-base/a")));
+  assert.ok(Exit.isFailure(forkConfig("carry/review-base", "p/b")));
   assert.ok(Exit.isFailure(forkConfig("carry", "p/b")));
   assert.ok(Exit.isFailure(forkConfig("main", "p/a/nested")));
+});
+
+const decodeReview = (input: typeof ReviewManifest.Encoded) =>
+  Schema.decodeSync(PromotionManifest)(input);
+
+await test("review manifests validate coverage and dependencies", () => {
+  const planned = plan(patches);
+  assert.ok(Result.isSuccess(planned));
+  const valid = decodeReview({
+    config: "a".repeat(64),
+    proposals: [
+      {
+        base: sha("1"),
+        patch: "b",
+        proposal: sha("2"),
+        reason: "changes paths outside patch",
+      },
+    ],
+    run: "r",
+    settlements: [
+      { _tag: "Accepted", commit: sha("1"), patch: "a", source: sha("3") },
+    ],
+    upstream: sha("0"),
+    version: 1,
+  });
+  assert.ok(isReviewManifest(valid));
+  assert.ok(Result.isSuccess(checkReviewCoverage(planned.success, valid)));
+
+  const missingDep = decodeReview({
+    config: "a".repeat(64),
+    proposals: [
+      {
+        base: sha("1"),
+        patch: "c",
+        proposal: sha("2"),
+        reason: "needs review",
+      },
+    ],
+    run: "r",
+    settlements: [
+      { _tag: "Accepted", commit: sha("1"), patch: "a", source: sha("3") },
+    ],
+    upstream: sha("0"),
+    version: 1,
+  });
+  assert.ok(isReviewManifest(missingDep));
+  assert.ok(Result.isFailure(checkReviewCoverage(planned.success, missingDep)));
 });

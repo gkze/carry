@@ -15,6 +15,7 @@ import { progressPath, repairLogPath, writeFileAtomic } from "./files";
 import { Turn } from "./repair/state";
 
 export { runDirectory } from "./files";
+export { writeBlockedReviews } from "./refresh/reviews";
 
 export const Progress = Schema.Struct({
   run: RunId,

@@ -57,7 +57,10 @@ outputs:
     description: The stack's tip commit.
     value: ${{ steps.carry.outputs.candidate }}
   manifest:
-    description: "`refresh`: the manifest file to pass to `promote`."
+    description: >-
+      `refresh`: the manifest file to pass to `promote` (`manifest.json` on
+      success, or `reviews.json` when a blocked refresh produced review
+      proposals).
     value: ${{ steps.carry.outputs.manifest }}
   transfer:
     description: >-
@@ -77,6 +80,11 @@ outputs:
   dropped:
     description: "`refresh`: comma-separated patches left out of the stack."
     value: ${{ steps.carry.outputs.dropped }}
+  reviews:
+    description: >-
+      `refresh` and `promote`: comma-separated patch IDs with adapted revisions
+      awaiting review on `carry/review/<id>`.
+    value: ${{ steps.carry.outputs.reviews }}
   subsumed:
     description: >-
       `refresh`: comma-separated patches already present in upstream (no commit

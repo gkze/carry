@@ -3,12 +3,17 @@
  * its journal, stop it when a step reports an outage, and write the manifest
  * and transfer bundle it produced.
  */
-import { Deferred, Effect, Layer } from "effect";
+import { Deferred, Effect, Layer, Option } from "effect";
 
 import { anonymous } from "#src/credentials";
 import type { Credentials } from "#src/credentials";
 import { asGitFailure, RunInterrupted } from "#src/errors";
-import { manifestPath, writeManifest } from "#src/files";
+import {
+  loadReviewManifest,
+  manifestPath,
+  reviewsPath,
+  writeManifest,
+} from "#src/files";
 import { Outage } from "#src/outage";
 import type { RepairAgent } from "#src/repair/agent";
 import type { RemoteJournal } from "#src/runtime";
@@ -77,6 +82,23 @@ export const runRefresh = <E>(
       }).pipe(Effect.provide(workflow)),
       Deferred.await(report).pipe(
         Effect.flatMap((reason) => Effect.fail(new RunInterrupted({ reason }))),
+      ),
+    ).pipe(
+      Effect.tapError(() =>
+        loadReviewManifest(reviewsPath(state, options.run)).pipe(
+          Effect.option,
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.void,
+              onSome: (reviews) =>
+                writeTransfer(
+                  repository,
+                  transferPath(state, reviews),
+                  reviews,
+                ).pipe(Effect.ignore),
+            }),
+          ),
+        ),
       ),
     );
     const file = manifestPath(state, options.run);

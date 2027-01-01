@@ -53,6 +53,10 @@ export const branchRef = (branch: BranchName) => `refs/heads/${branch}`;
 /** The remote review branch where a gated adaptation waits. */
 export const reviewRef = (patch: PatchId) => `refs/heads/carry/review/${patch}`;
 
+/** The remote base branch for a review branch's pull request. */
+export const reviewBaseRef = (patch: PatchId) =>
+  `refs/heads/carry/review-base/${patch}`;
+
 /** No publication, patch or review ref can occupy another's namespace. */
 export const distinctForkRefs = Schema.makeFilter<{
   readonly fork: { readonly branch: BranchName };
@@ -66,6 +70,7 @@ export const distinctForkRefs = Schema.makeFilter<{
     ...patches.flatMap((patch) => [
       branchRef(patch.branch),
       reviewRef(patch.id),
+      reviewBaseRef(patch.id),
     ]),
   ];
   const destinations = new Set(names);

@@ -21,4 +21,10 @@ export {
   RunId,
   Sha,
 } from "@carry/domain/identifiers";
-export { Settlement, StackManifest } from "@carry/domain/settlement";
+export {
+  PromotionManifest,
+  ReviewManifest,
+  ReviewProposal,
+  Settlement,
+  StackManifest,
+} from "@carry/domain/settlement";

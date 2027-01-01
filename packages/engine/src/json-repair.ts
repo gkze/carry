@@ -6,17 +6,92 @@ const object = (value: unknown): value is Record<string, unknown> =>
 const field = (value: unknown, key: string): unknown =>
   object(value) && Object.hasOwn(value, key) ? value[key] : undefined;
 
+const hex = /^[a-f0-9]+$/u;
+
 const indentWidths = [0, 2];
+
+const replaceAt = (
+  value: unknown,
+  keys: readonly string[],
+  replacement: unknown,
+): unknown => {
+  const [head, ...rest] = keys;
+  if (head === undefined || !object(value) || !Object.hasOwn(value, head))
+    return value;
+  const updated =
+    rest.length === 0 ? replacement : replaceAt(value[head], rest, replacement);
+  return Object.fromEntries(
+    Object.entries(value).map(([name, entry]) => [
+      name,
+      name === head ? updated : entry,
+    ]),
+  );
+};
+
+interface RevertState {
+  readonly candidate: unknown;
+  readonly reverted: boolean;
+}
+
+const revertRule = (
+  rule: JsonRepair,
+  base: unknown,
+  state: RevertState,
+): RevertState => {
+  if (rule.kind === "insert") {
+    if (!Array.isArray(base) || !Array.isArray(state.candidate)) return state;
+    const id = field(rule.entry, rule.key);
+    if (
+      typeof id !== "string" ||
+      base.some((item: unknown) => field(item, rule.key) === id)
+    )
+      return state;
+    const encoded = JSON.stringify(rule.entry);
+    const index = state.candidate.findIndex(
+      (item: unknown) => JSON.stringify(item) === encoded,
+    );
+    if (index === -1) return state;
+    return {
+      candidate: state.candidate.filter(
+        (_item: unknown, position: number) => position !== index,
+      ),
+      reverted: true,
+    };
+  }
+  const key = rule.keys.at(-1);
+  if (key === undefined) return state;
+  const container = (root: unknown) =>
+    rule.keys
+      .slice(0, -1)
+      .reduce<unknown>((current, name) => field(current, name), root);
+  const old = field(container(base), key);
+  const next = field(container(state.candidate), key);
+  if (
+    typeof old !== "string" ||
+    typeof next !== "string" ||
+    old === next ||
+    old.length !== next.length ||
+    !(hex.test(old) && hex.test(next))
+  )
+    return state;
+  return {
+    candidate: replaceAt(state.candidate, rule.keys, old),
+    reverted: true,
+  };
+};
 
 /*
  * Require lossless round trips to reject duplicate keys, rounded numbers,
- * alternate escapes and incidental edits to whitespace.
+ * alternate escapes and incidental edits to whitespace. Multiple rules for the
+ * same path compose so a patch may update more than one constrained field or
+ * array entry in one file.
  */
-export const permitsJsonRepair = (
-  rule: JsonRepair,
+export const permitsJsonRepairs = (
+  rules: readonly JsonRepair[],
   before: string,
   after: string,
 ): boolean => {
+  if (rules.length === 0) return false;
   try {
     const base: unknown = JSON.parse(before);
     const candidate: unknown = JSON.parse(after);
@@ -29,47 +104,21 @@ export const permitsJsonRepair = (
       JSON.stringify(candidate, undefined, indent) + newline !== after
     )
       return false;
-    if (rule.kind === "insert") {
-      if (
-        !Array.isArray(base) ||
-        !Array.isArray(candidate) ||
-        candidate.length !== base.length + 1
-      )
-        return false;
-      const id = field(rule.entry, rule.key);
-      if (
-        typeof id !== "string" ||
-        base.some((item: unknown) => field(item, rule.key) === id)
-      )
-        return false;
-      const index = candidate.findIndex(
-        (item: unknown) => JSON.stringify(item) === JSON.stringify(rule.entry),
-      );
-      if (index === -1) return false;
-      candidate.splice(index, 1);
-      return JSON.stringify(candidate) === JSON.stringify(base);
-    }
-    const key = rule.keys.at(-1);
-    if (key === undefined) return false;
-    const container = (root: unknown) =>
-      rule.keys
-        .slice(0, -1)
-        .reduce<unknown>((current, name) => field(current, name), root);
-    const target = container(candidate);
-    const old = field(container(base), key);
-    const next = field(target, key);
-    if (
-      !object(target) ||
-      typeof old !== "string" ||
-      typeof next !== "string" ||
-      old === next ||
-      old.length !== next.length ||
-      !(/^[a-f0-9]+$/u.test(old) && /^[a-f0-9]+$/u.test(next))
-    )
-      return false;
-    target[key] = old;
-    return JSON.stringify(base) === JSON.stringify(candidate);
+    const outcome = rules.reduce<RevertState>(
+      (state, rule) => revertRule(rule, base, state),
+      { candidate, reverted: false },
+    );
+    return (
+      outcome.reverted &&
+      JSON.stringify(base) === JSON.stringify(outcome.candidate)
+    );
   } catch {
     return false;
   }
 };
+
+export const permitsJsonRepair = (
+  rule: JsonRepair,
+  before: string,
+  after: string,
+): boolean => permitsJsonRepairs([rule], before, after);

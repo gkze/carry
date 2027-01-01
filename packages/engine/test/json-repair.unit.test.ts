@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { permitsJsonRepair } from "#src/json-repair";
+import { permitsJsonRepair, permitsJsonRepairs } from "#src/json-repair";
 
 const hash = {
   keys: ["plugin", "hash"],
@@ -61,6 +61,78 @@ await test("an array may gain only the configured record with a new identity", (
       rule,
       render([{ path: "a" }]),
       render([{ path: "a" }, entry]),
+    ),
+    false,
+  );
+});
+
+await test("multiple hex rules compose on the same file", () => {
+  const file = {
+    keys: ["plugins", "file", "hash"],
+    kind: "hex",
+    path: "records.json",
+  } as const;
+  const review = {
+    keys: ["plugins", "review", "hash"],
+    kind: "hex",
+    path: "records.json",
+  } as const;
+  const base =
+    '{"plugins":{"file":{"hash":"aaaa"},"review":{"hash":"1111"}},"other":1}';
+  assert.ok(
+    permitsJsonRepairs(
+      [file, review],
+      base,
+      base.replace("aaaa", "bbbb").replace("1111", "2222"),
+    ),
+  );
+  assert.ok(
+    permitsJsonRepairs([file, review], base, base.replace("aaaa", "bbbb")),
+  );
+  assert.equal(permitsJsonRepairs([file, review], base, base), false);
+  assert.equal(
+    permitsJsonRepairs(
+      [file, review],
+      base,
+      base.replace("aaaa", "bbbb").replace("1111", "ZZZZ"),
+    ),
+    false,
+  );
+  assert.equal(
+    permitsJsonRepairs(
+      [file, review],
+      base,
+      base
+        .replace("aaaa", "bbbb")
+        .replace("1111", "2222")
+        .replace('"other":1', '"other":2'),
+    ),
+    false,
+  );
+});
+
+await test("multiple insert rules compose on the same file", () => {
+  const first = { path: "a", tier: 6 };
+  const second = { path: "b", tier: 6 };
+  const rules = [
+    { entry: first, key: "path", kind: "insert", path: "docs.json" },
+    { entry: second, key: "path", kind: "insert", path: "docs.json" },
+  ] as const;
+  const other = { path: "c" };
+  const base = render([other]);
+  assert.ok(permitsJsonRepairs(rules, base, render([other, first, second])));
+  assert.ok(permitsJsonRepairs(rules, base, render([second, other, first])));
+  assert.ok(permitsJsonRepairs(rules, base, render([other, first])));
+  assert.equal(permitsJsonRepairs(rules, base, base), false);
+  assert.equal(
+    permitsJsonRepairs(rules, base, render([other, first, first])),
+    false,
+  );
+  assert.equal(
+    permitsJsonRepairs(
+      rules,
+      base,
+      render([other, first, second, { path: "d" }]),
     ),
     false,
   );

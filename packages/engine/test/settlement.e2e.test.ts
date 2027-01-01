@@ -144,6 +144,14 @@ await repositoryTest(
       ),
       scope.proposal,
     );
+    assert.equal(
+      await git(
+        repositories.fork,
+        "rev-parse",
+        "refs/heads/carry/review-base/scope",
+      ),
+      await git(repositories.fork, "rev-parse", `${scope.proposal}^`),
+    );
   },
 );
 

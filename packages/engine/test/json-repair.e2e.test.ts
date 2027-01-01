@@ -30,7 +30,7 @@ await repositoryTest(
     await advanceUpstream(repositories, "move records", {
       "a.txt": "a1\na2\nremote\n",
       "docs.json": '[{"id":"old"}]',
-      "hash.json": '{"hash":"aaaa"}',
+      "hash.json": '{"first":"aaaa","second":"1111"}',
     });
     const config = configure({
       patches: [
@@ -38,7 +38,8 @@ await repositoryTest(
           branch: "patches/json",
           id: "json",
           jsonRepairs: [
-            { keys: ["hash"], kind: "hex", path: "hash.json" },
+            { keys: ["first"], kind: "hex", path: "hash.json" },
+            { keys: ["second"], kind: "hex", path: "hash.json" },
             {
               entry: { id: "new" },
               key: "id",
@@ -60,7 +61,10 @@ await repositoryTest(
           },
           {
             name: "write_file",
-            params: { content: '{"hash":"bbbb"}', path: "hash.json" },
+            params: {
+              content: '{"first":"bbbb","second":"2222"}',
+              path: "hash.json",
+            },
           },
           {
             name: "write_file",
@@ -94,7 +98,8 @@ await repositoryTest(
           branch: "patches/json",
           id: "json",
           jsonRepairs: [
-            { keys: ["hash"], kind: "hex", path: "hash.json" },
+            { keys: ["first"], kind: "hex", path: "hash.json" },
+            { keys: ["second"], kind: "hex", path: "hash.json" },
             {
               entry: { id: "different" },
               key: "id",

@@ -147,13 +147,15 @@ export const claimRun = (
       return yield* new StateConflict({
         reason: `invalid run directory or marker for ${run}`,
       });
-    if (recorded === "missing-marker")
-      directories.push(runDirectory(state, run));
+    const unclaimed =
+      recorded === "missing-marker"
+        ? [...directories, runDirectory(state, run)]
+        : directories;
     const marker = typeof recorded === "object" ? recorded.marker : undefined;
     const decision = evaluateClaim({
       config,
       ...(remote === undefined ? {} : { remote }),
-      existing: marker ?? (yield* inspectUnclaimed(directories)),
+      existing: marker ?? (yield* inspectUnclaimed(unclaimed)),
       pruned: yield* fsService
         .exists(prunedPath(state, run))
         .pipe(

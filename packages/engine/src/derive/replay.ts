@@ -14,7 +14,7 @@ import type { CarryConfig, Patch } from "@carry/domain/config";
 import type { PatchId, Sha } from "@carry/domain/identifiers";
 import type { Plan } from "@carry/domain/plan";
 import { isShipped } from "@carry/domain/settlement";
-import type { Settlement, StackManifest } from "@carry/domain/settlement";
+import type { PromotionManifest, Settlement } from "@carry/domain/settlement";
 import { commit as readCommit, parent } from "@carry/git/history";
 import { restorePaths } from "@carry/git/worktree";
 import type { Worktree } from "@carry/git/worktree";
@@ -31,7 +31,7 @@ export interface Fetched {
 export interface Derivation {
   readonly config: CarryConfig;
   readonly fetched: Fetched;
-  readonly manifest: StackManifest;
+  readonly manifest: PromotionManifest;
   readonly plan: Plan;
   readonly worktree: Worktree;
 }

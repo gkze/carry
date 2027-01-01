@@ -109,6 +109,124 @@ export const StackManifest = Schema.Struct({
 });
 export type StackManifest = typeof StackManifest.Type;
 
+/** One adapted revision awaiting human review on its derived base. */
+export const ReviewProposal = Schema.Struct({
+  /** The proposal's parent commit (upstream plus settled dependencies). */
+  base: Sha,
+  patch: PatchId,
+  /** The adapted commit carrying `Patch-Id: <patch>`. */
+  proposal: Sha,
+  reason: Schema.String,
+});
+export type ReviewProposal = typeof ReviewProposal.Type;
+
+/**
+ * A review-only hand-off written when a refresh could not assemble a stack, so
+ * promotion can still publish `carry/review/<id>` and `carry/review-base/<id>`
+ * refs after re-verifying every proposal.
+ */
+export const ReviewManifest = Schema.Struct({
+  config: ConfigDigest,
+  previous: Schema.optionalKey(Sha),
+  proposals: Schema.NonEmptyArray(ReviewProposal),
+  run: RunId,
+  settlements: Schema.Array(Settlement),
+  upstream: Sha,
+  version: Schema.Literal(manifestVersion),
+});
+export type ReviewManifest = typeof ReviewManifest.Type;
+
+/** Either a full stack manifest or a review-only manifest. */
+export const PromotionManifest = Schema.Union([StackManifest, ReviewManifest]);
+export type PromotionManifest = typeof PromotionManifest.Type;
+
+export const isReviewManifest = (
+  manifest: PromotionManifest,
+): manifest is ReviewManifest => !("candidate" in manifest);
+
+const firstFailure = (
+  checks: readonly (string | undefined)[],
+): Result.Result<void, string> => {
+  const reason = checks.find((item) => item !== undefined);
+  return reason === undefined ? Result.void : Result.fail(reason);
+};
+
+const duplicateId = (ids: readonly PatchId[]) =>
+  ids.find((id, index) => ids.indexOf(id) !== index);
+
+const outOfPlanOrder = (
+  ids: readonly PatchId[],
+  rank: ReadonlyMap<PatchId, number>,
+) =>
+  ids.some((id, index) => {
+    const prior = ids[index - 1];
+    return (
+      prior !== undefined && (rank.get(id) ?? -1) < (rank.get(prior) ?? -1)
+    );
+  });
+
+/**
+ * Why a review manifest is inconsistent with the plan (unknown or duplicate
+ * patches, out-of-order settlements, missing dependencies for a proposal, or
+ * proposal mismatch with a recorded settlement).
+ */
+export const checkReviewCoverage = (
+  { order, closure }: Plan,
+  manifest: ReviewManifest,
+): Result.Result<void, string> => {
+  const rank = new Map(order.map(({ id }, index) => [id, index]));
+  const settlementIds = manifest.settlements.map(({ patch }) => patch);
+  const proposalIds = manifest.proposals.map(({ patch }) => patch);
+  const settled = new Map(
+    manifest.settlements.map((entry) => [entry.patch, entry]),
+  );
+  const unknownSettlement = settlementIds.find((id) => !rank.has(id));
+  const duplicateSettlement = duplicateId(settlementIds);
+  const unknownProposal = proposalIds.find((id) => !rank.has(id));
+  const duplicateProposal = duplicateId(proposalIds);
+  const mismatchedProposal = manifest.proposals.find((item) => {
+    const existing = settled.get(item.patch);
+    return existing !== undefined && proposalOf(existing) !== item.proposal;
+  });
+  const missingDependency = manifest.proposals
+    .map(({ patch }) => ({
+      missing: closure.get(patch)?.find((dependency) => {
+        const entry = settled.get(dependency);
+        return (
+          entry === undefined ||
+          (!isShipped(entry) && entry._tag !== "Subsumed")
+        );
+      }),
+      patch,
+    }))
+    .find(({ missing }) => missing !== undefined);
+  return firstFailure([
+    unknownSettlement === undefined
+      ? undefined
+      : `${unknownSettlement} is not in the plan`,
+    duplicateSettlement === undefined
+      ? undefined
+      : `duplicate settlement for ${duplicateSettlement}`,
+    outOfPlanOrder(settlementIds, rank)
+      ? "settlements are not in plan order"
+      : undefined,
+    unknownProposal === undefined
+      ? undefined
+      : `${unknownProposal} is not in the plan`,
+    duplicateProposal === undefined
+      ? undefined
+      : `duplicate review proposal for ${duplicateProposal}`,
+    mismatchedProposal === undefined
+      ? undefined
+      : `review proposal for ${mismatchedProposal.patch} ` +
+        "disagrees with its settlement",
+    missingDependency?.missing === undefined
+      ? undefined
+      : `${missingDependency.patch} proposal is missing ` +
+        `settled dependency ${missingDependency.missing}`,
+  ]);
+};
+
 /**
  * Why a manifest does not settle every planned patch exactly once in plan
  * order, ship a patch whose dependency was dropped, or list a stack that
@@ -120,8 +238,6 @@ export const checkCoverage = (
 ): Result.Result<void, string> => {
   const planned = order.map(({ id }) => id);
   const settled = manifest.settlements.map(({ patch }) => patch);
-  if (planned.join("\n") !== settled.join("\n"))
-    return Result.fail("settlements do not cover the plan in order");
   const dropped = new Set(
     manifest.settlements
       .filter(({ _tag }) => _tag === "Dropped")
@@ -134,12 +250,16 @@ export const checkCoverage = (
       patch,
     }))
     .find(({ missing }) => missing !== undefined);
-  if (broken?.missing !== undefined)
-    return Result.fail(
-      `${broken.patch} ships without its dropped ${broken.missing}`,
-    );
   const listed = manifest.stack.map(({ patch }) => patch).join("\n");
-  if (listed !== shipped.map(({ patch }) => patch).join("\n"))
-    return Result.fail("stack does not list exactly the shipped patches");
-  return Result.void;
+  return firstFailure([
+    planned.join("\n") === settled.join("\n")
+      ? undefined
+      : "settlements do not cover the plan in order",
+    broken?.missing === undefined
+      ? undefined
+      : `${broken.patch} ships without its dropped ${broken.missing}`,
+    listed === shipped.map(({ patch }) => patch).join("\n")
+      ? undefined
+      : "stack does not list exactly the shipped patches",
+  ]);
 };

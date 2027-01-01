@@ -3,7 +3,14 @@
  * annotations, a step summary, and step outputs. Everything here is pure; the
  * entry point owns writing it.
  */
-import type { Settlement, StackManifest } from "@carry/domain/settlement";
+import { isReviewManifest, proposalOf } from "@carry/domain/settlement";
+import type {
+  PromotionManifest,
+  ReviewManifest,
+  Settlement,
+  StackManifest,
+} from "@carry/domain/settlement";
+import type { Promotion } from "@carry/engine/promote";
 
 /** Escape a workflow command's message, per the runner's command grammar. */
 export const escapeData = (text: string) =>
@@ -111,6 +118,14 @@ const patches = (manifest: StackManifest, tag: Settlement["_tag"]) =>
     .map(({ patch }) => patch)
     .join(",");
 
+const reviewedPatches = (manifest: PromotionManifest) =>
+  isReviewManifest(manifest)
+    ? manifest.proposals.map(({ patch }) => patch).join(",")
+    : manifest.settlements
+        .filter((settlement) => proposalOf(settlement) !== undefined)
+        .map(({ patch }) => patch)
+        .join(",");
+
 /** Step outputs for a refresh. */
 export const refreshOutputs = (
   manifest: StackManifest,
@@ -122,9 +137,33 @@ export const refreshOutputs = (
   dropped: patches(manifest, "Dropped"),
   held: patches(manifest, "Held"),
   manifest: file,
+  reviews: reviewedPatches(manifest),
   run: manifest.run,
   subsumed: patches(manifest, "Subsumed"),
   transfer,
+});
+
+/** Step outputs for a blocked refresh that still produced review proposals. */
+export const blockedReviewOutputs = (
+  manifest: ReviewManifest,
+  file: string,
+  transfer: string,
+) => ({
+  manifest: file,
+  reviews: reviewedPatches(manifest),
+  run: manifest.run,
+  transfer,
+});
+
+/** Step outputs for a promotion. */
+export const promoteOutputs = (
+  manifest: PromotionManifest,
+  promotion: Promotion,
+) => ({
+  candidate: promotion.candidate ?? "",
+  guarantee: promotion._tag === "Promoted" ? promotion.guarantee : "unchanged",
+  promotion: promotion._tag,
+  reviews: reviewedPatches(manifest),
 });
 
 /**

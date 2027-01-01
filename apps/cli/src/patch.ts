@@ -14,7 +14,7 @@ import {
   savePatch,
 } from "@carry/engine/authoring";
 import { AuthoringError } from "@carry/engine/errors";
-import { loadConfig, loadManifest } from "@carry/engine/files";
+import { loadConfig, loadPromotionManifest } from "@carry/engine/files";
 import { checkPush, commitTrailer } from "@carry/engine/hooks";
 
 import {
@@ -103,7 +103,9 @@ const patchAcceptCommand = Command.make(
   (options) =>
     Effect.gen(function* () {
       const loaded = yield* loadConfig(configFile(options));
-      const manifest = yield* loadManifest(path.resolve(options.manifest));
+      const manifest = yield* loadPromotionManifest(
+        path.resolve(options.manifest),
+      );
       const accepted = yield* acceptProposal({
         config: loaded.config,
         id: options.patch,

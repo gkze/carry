@@ -77,9 +77,9 @@ export const checkAdapted = (
     });
     const { config, manifest } = context;
     const checks =
-      manifest.recoveredFrom === undefined
-        ? config
-        : { ...config, verify: config.repair?.downstream ?? config.verify };
+      "recoveredFrom" in manifest
+        ? { ...config, verify: config.repair?.downstream ?? config.verify }
+        : config;
     const review = adaptationReviewReason(checks, patch, outside);
     if (review !== undefined)
       return yield* invalid(`${patch.id} cannot ship adapted: ${review}`);

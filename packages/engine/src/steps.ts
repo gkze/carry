@@ -142,17 +142,20 @@ export const checked = (context: RunContext, input: Checking) =>
     if (local._tag === "Failed" || input.workflows === undefined) return local;
 
     const { repository, state, run, config } = context.payload;
-    for (const file of new Set(input.workflows)) {
-      const result = yield* verifyWorkflow({
-        commit: input.commit,
-        file,
-        forkRemote: config.fork.remote,
-        journal: journalDirectory(state, run),
-        repository,
-        timeoutMinutes: config.checks.timeoutMinutes,
-        upstreamUrl: config.upstream.url,
-      });
-      if (result._tag === "Failed") return result;
-    }
-    return local;
+    return yield* Effect.reduce(
+      [...new Set(input.workflows)],
+      (): Verification => local,
+      (current, file) =>
+        current._tag === "Failed"
+          ? Effect.succeed(current)
+          : verifyWorkflow({
+              commit: input.commit,
+              file,
+              forkRemote: config.fork.remote,
+              journal: journalDirectory(state, run),
+              repository,
+              timeoutMinutes: config.checks.timeoutMinutes,
+              upstreamUrl: config.upstream.url,
+            }),
+    );
   });

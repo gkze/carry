@@ -9,7 +9,10 @@ import { CarryConfig } from "@carry/domain/config";
 import type { CarryConfigInput } from "@carry/domain/config";
 import { RunId } from "@carry/domain/identifiers";
 import { plan } from "@carry/domain/plan";
-import type { StackManifest } from "@carry/domain/settlement";
+import type {
+  PromotionManifest,
+  StackManifest,
+} from "@carry/domain/settlement";
 import { publish, refresh } from "@carry/engine/program";
 import { direct, RefTransaction } from "@carry/engine/transaction";
 import type { Repositories } from "@carry/testing/fixture";
@@ -45,7 +48,11 @@ export const harness = (repositories: Repositories) => {
       version: 1,
       ...overrides,
     });
-  const promoteManifest = (config: CarryConfig, manifest: StackManifest) => {
+  const promoteManifest = (
+    config: CarryConfig,
+    manifest: PromotionManifest,
+    transfer?: string,
+  ) => {
     const planned = plan(config.patches);
     assert.ok(Result.isSuccess(planned));
     const transaction = Layer.succeed(
@@ -63,6 +70,7 @@ export const harness = (repositories: Repositories) => {
           manifest,
           plan: planned.success,
           repository: repositories.checkout,
+          ...(transfer === undefined ? {} : { transfer }),
         },
         transaction,
       ),

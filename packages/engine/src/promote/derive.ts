@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { derive } from "#src/derive/derive";
 import type { Derivation } from "#src/derive/derive";
 import { worktreesRoot } from "#src/files";
+import { isReviewManifest } from "@carry/domain/settlement";
 import { openWorktree, removeWorktree } from "@carry/git/linked";
 import type { Repository } from "@carry/git/repository";
 
@@ -23,8 +24,13 @@ export const deriveCandidate = (
   derivation: Omit<Derivation, "worktree">,
 ) => {
   const { manifest } = derivation;
+  const seed = isReviewManifest(manifest)
+    ? `reviews:${manifest.run}:${manifest.proposals
+        .map(({ proposal }) => proposal)
+        .join(",")}`
+    : manifest.candidate;
   const name = `carry-promote-${createHash("sha256")
-    .update(manifest.candidate)
+    .update(seed)
     .digest("hex")
     .slice(0, nameDigits)}`;
   const directory = path.join(worktreesRoot(state), "promote", name);

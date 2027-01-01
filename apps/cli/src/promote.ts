@@ -7,7 +7,7 @@ import path from "node:path";
 import { Console, Effect, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
-import { loadConfig, loadManifest } from "@carry/engine/files";
+import { loadConfig, loadPromotionManifest } from "@carry/engine/files";
 import { publish } from "@carry/engine/program";
 import { selectTransaction } from "@carry/github/select";
 
@@ -50,7 +50,9 @@ export const promoteCommand = Command.make(
   (options) =>
     Effect.gen(function* () {
       const loaded = yield* loadConfig(configFile(options));
-      const manifest = yield* loadManifest(path.resolve(options.manifest));
+      const manifest = yield* loadPromotionManifest(
+        path.resolve(options.manifest),
+      );
       const secret = yield* token;
       const transaction = yield* selectTransaction({
         ...(yield* forge),
@@ -81,10 +83,11 @@ export const promoteCommand = Command.make(
         promotion._tag === "Promoted"
           ? `${String(promotion.refs.length)} refs, ${promotion.guarantee}`
           : "";
+      const label = promotion.candidate ?? "reviews";
       yield* Console.log(
         promotion._tag === "Promoted"
-          ? `published ${promotion.candidate} (${moved})`
-          : `already published ${promotion.candidate}`,
+          ? `published ${label} (${moved})`
+          : `already published ${label}`,
       );
     }),
 ).pipe(

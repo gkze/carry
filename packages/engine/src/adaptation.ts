@@ -5,7 +5,7 @@ import type { Sha } from "@carry/domain/identifiers";
 import { changedPaths, diffPaths, regularText } from "@carry/git/history";
 import type { Repository } from "@carry/git/repository";
 
-import { permitsJsonRepair } from "./json-repair";
+import { permitsJsonRepairs } from "./json-repair";
 import { inScope } from "./replay";
 
 /**
@@ -30,24 +30,24 @@ export const outsideScope = ({
   Effect.gen(function* () {
     const allowed = yield* changedPaths(repository, source);
     const changed = yield* diffPaths(repository, base, commit);
-    const outside: string[] = [];
-    for (const file of changed) {
-      const rules = patch.jsonRepairs?.filter((rule) => rule.path === file);
-      if (rules === undefined || rules.length === 0) {
-        if (!inScope(allowed, config.regenerate, file)) outside.push(file);
-      } else {
-        const before = yield* regularText(repository, base, file);
-        const after = yield* regularText(repository, commit, file);
-        if (
-          patch.verify.length === 0 ||
-          before === undefined ||
-          after === undefined ||
-          !rules.some((rule) => permitsJsonRepair(rule, before, after))
-        )
-          outside.push(file);
-      }
-    }
-    return outside;
+    return yield* Effect.filter(
+      changed,
+      (file) =>
+        Effect.gen(function* () {
+          const rules = patch.jsonRepairs?.filter((rule) => rule.path === file);
+          if (rules === undefined || rules.length === 0)
+            return !inScope(allowed, config.regenerate, file);
+          const before = yield* regularText(repository, base, file);
+          const after = yield* regularText(repository, commit, file);
+          return (
+            patch.verify.length === 0 ||
+            before === undefined ||
+            after === undefined ||
+            !permitsJsonRepairs(rules, before, after)
+          );
+        }),
+      { concurrency: 1 },
+    );
   });
 
 /**

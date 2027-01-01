@@ -5,12 +5,12 @@ import type { RefChange } from "#src/transaction";
  * published tip, and the deletion of backups beyond the retention.
  */
 import type { CarryConfig } from "@carry/domain/config";
-import { branchRef, reviewRef } from "@carry/domain/identifiers";
-import type { Sha } from "@carry/domain/identifiers";
+import { branchRef, reviewBaseRef, reviewRef } from "@carry/domain/identifiers";
+import type { PatchId, Sha } from "@carry/domain/identifiers";
 import { proposalOf } from "@carry/domain/settlement";
-import type { StackManifest } from "@carry/domain/settlement";
+import type { ReviewManifest, StackManifest } from "@carry/domain/settlement";
 
-export { reviewRef } from "@carry/domain/identifiers";
+export { reviewBaseRef, reviewRef } from "@carry/domain/identifiers";
 
 /** Remote refs that keep replaced published tips reachable. */
 export const backupPrefix = "refs/carry/backups/";
@@ -54,6 +54,7 @@ interface RefTarget {
 export const refTargets = (
   { config, manifest }: PromotionPlan,
   backup: RefTarget | undefined,
+  proposalBases: ReadonlyMap<PatchId, Sha> = new Map(),
 ): readonly RefTarget[] => {
   const branches = new Map(
     config.patches.map((patch) => [patch.id, patch.branch]),
@@ -75,12 +76,26 @@ export const refTargets = (
           },
         ];
       const proposal = proposalOf(settlement);
-      return proposal === undefined
-        ? []
-        : [{ ref: reviewRef(settlement.patch), to: proposal }];
+      if (proposal === undefined) return [];
+      const base = proposalBases.get(settlement.patch);
+      return [
+        ...(base === undefined
+          ? []
+          : [{ ref: reviewBaseRef(settlement.patch), to: base }]),
+        { ref: reviewRef(settlement.patch), to: proposal },
+      ];
     }),
   ];
 };
+
+/** Targets for a review-only promotion from a blocked refresh. */
+export const reviewRefTargets = (
+  manifest: ReviewManifest,
+): readonly RefTarget[] =>
+  manifest.proposals.flatMap<RefTarget>(({ base, patch, proposal }) => [
+    { ref: reviewBaseRef(patch), to: base },
+    { ref: reviewRef(patch), to: proposal },
+  ]);
 
 export const plannedChanges = (
   targets: readonly RefTarget[],

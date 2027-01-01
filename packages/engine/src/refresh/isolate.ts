@@ -34,19 +34,24 @@ const isolate = (
           directory: worktree.directory,
         });
       });
-    const trials = [];
-    for (const entry of entries.filter((item) => item._tag === "Accepted")) {
-      const result = yield* check(entry.commit);
-      if (result._tag === "Failed") {
-        const base = yield* check(yield* parent(repository, entry.commit));
-        trials.push({
-          basePassed: base._tag === "Passed",
-          id: entry.patch,
-          reproduced: result.exitCode === probe.exitCode,
-        });
-      }
-    }
-    const owner = uniqueRegression(trials);
+    const results = yield* Effect.forEach(
+      entries.filter((item) => item._tag === "Accepted"),
+      (entry) =>
+        Effect.gen(function* () {
+          const result = yield* check(entry.commit);
+          if (result._tag !== "Failed") return;
+          const base = yield* check(yield* parent(repository, entry.commit));
+          return {
+            basePassed: base._tag === "Passed",
+            id: entry.patch,
+            reproduced: result.exitCode === probe.exitCode,
+          };
+        }),
+      { concurrency: 1 },
+    );
+    const owner = uniqueRegression(
+      results.filter((trial) => trial !== undefined),
+    );
     return owner === undefined ? [] : [owner];
   });
 

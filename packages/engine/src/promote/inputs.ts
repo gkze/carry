@@ -13,15 +13,19 @@ import type { CarryConfig } from "@carry/domain/config";
 import { branchRef } from "@carry/domain/identifiers";
 import type { PatchId, Sha } from "@carry/domain/identifiers";
 import type { Plan } from "@carry/domain/plan";
-import { checkCoverage } from "@carry/domain/settlement";
-import type { StackManifest } from "@carry/domain/settlement";
+import {
+  checkCoverage,
+  checkReviewCoverage,
+  isReviewManifest,
+} from "@carry/domain/settlement";
+import type { PromotionManifest } from "@carry/domain/settlement";
 import { fetchRef, fetchRefs } from "@carry/git/refs";
 import { open } from "@carry/git/repository";
 import type { Repository } from "@carry/git/repository";
 
 export interface PromoteInput {
   readonly config: CarryConfig;
-  readonly manifest: StackManifest;
+  readonly manifest: PromotionManifest;
   readonly plan: Plan;
   readonly repository: string;
   /** Defaults to the repository's state directory. */
@@ -85,7 +89,9 @@ const fetchInputs = (
 export const readInputs = (input: PromoteInput) =>
   Effect.gen(function* () {
     const { config, manifest } = input;
-    const covered = checkCoverage(input.plan, manifest);
+    const covered = isReviewManifest(manifest)
+      ? checkReviewCoverage(input.plan, manifest)
+      : checkCoverage(input.plan, manifest);
     if (Result.isFailure(covered))
       return yield* new InvalidManifest({ reason: covered.failure });
     if (manifest.config !== configDigest(config))

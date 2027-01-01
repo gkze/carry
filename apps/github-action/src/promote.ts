@@ -6,12 +6,12 @@ import path from "node:path";
 
 import { Effect } from "effect";
 
-import { loadManifest } from "@carry/engine/files";
+import { loadPromotionManifest } from "@carry/engine/files";
 import { publish } from "@carry/engine/program";
 import { selectTransaction } from "@carry/github/select";
 
 import type { CommandInputs, StepContext } from "./context";
-import { renderOutputs } from "./report";
+import { promoteOutputs, renderOutputs } from "./report";
 import { append, delimiter } from "./step-files";
 
 export const executePromote = ({
@@ -21,7 +21,9 @@ export const executePromote = ({
   state,
 }: StepContext<CommandInputs<"promote">>) =>
   Effect.gen(function* () {
-    const manifest = yield* loadManifest(path.resolve(inputs.CARRY_MANIFEST));
+    const manifest = yield* loadPromotionManifest(
+      path.resolve(inputs.CARRY_MANIFEST),
+    );
     const transaction = yield* selectTransaction({
       endpoint: inputs.GITHUB_GRAPHQL_URL,
       remote: loaded.config.fork.remote,
@@ -48,14 +50,6 @@ export const executePromote = ({
     );
     yield* append(
       inputs.GITHUB_OUTPUT,
-      renderOutputs(
-        {
-          candidate: promotion.candidate,
-          guarantee:
-            promotion._tag === "Promoted" ? promotion.guarantee : "unchanged",
-          promotion: promotion._tag,
-        },
-        delimiter,
-      ),
+      renderOutputs(promoteOutputs(manifest, promotion), delimiter),
     );
   });

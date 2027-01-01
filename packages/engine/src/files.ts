@@ -14,8 +14,15 @@ import type { CarryConfig } from "@carry/domain/config";
 import type { PatchId, RunId } from "@carry/domain/identifiers";
 import { plan } from "@carry/domain/plan";
 import type { Plan } from "@carry/domain/plan";
-import { StackManifest } from "@carry/domain/settlement";
-import type { StackManifest as Manifest } from "@carry/domain/settlement";
+import {
+  PromotionManifest,
+  ReviewManifest,
+  StackManifest,
+} from "@carry/domain/settlement";
+import type {
+  ReviewManifest as Reviews,
+  StackManifest as Manifest,
+} from "@carry/domain/settlement";
 import { attempt, open } from "@carry/git/repository";
 
 import { InputError } from "./errors";
@@ -68,7 +75,40 @@ export const loadManifest = (file: string) =>
     );
   });
 
+const decodeReviewManifest = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ReviewManifest),
+  { onExcessProperty: "error" },
+);
+
+/** Read and decode a review-only manifest a blocked refresh wrote. */
+export const loadReviewManifest = (file: string) =>
+  Effect.gen(function* () {
+    const text = yield* readText(file);
+    return yield* decodeReviewManifest(text).pipe(
+      Effect.mapError(
+        (cause) => new InputError({ path: file, reason: cause.message }),
+      ),
+    );
+  });
+
+const decodePromotionManifest = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(PromotionManifest),
+  { onExcessProperty: "error" },
+);
+
+/** Read and decode either a stack manifest or a review-only manifest. */
+export const loadPromotionManifest = (file: string) =>
+  Effect.gen(function* () {
+    const text = yield* readText(file);
+    return yield* decodePromotionManifest(text).pipe(
+      Effect.mapError(
+        (cause) => new InputError({ path: file, reason: cause.message }),
+      ),
+    );
+  });
+
 const encodeManifest = Schema.encodeEffect(StackManifest);
+const encodeReviewManifest = Schema.encodeEffect(ReviewManifest);
 
 /**
  * Write `content` to `file` atomically via a unique sibling temp file, cleaning
@@ -90,6 +130,19 @@ export const writeFileAtomic = (file: string, content: string) =>
 /** Write a manifest as indented JSON atomically, creating its directory. */
 export const writeManifest = (file: string, manifest: Manifest) =>
   encodeManifest(manifest).pipe(
+    Effect.orDie,
+    Effect.flatMap((encoded) =>
+      writeFileAtomic(file, `${JSON.stringify(encoded, undefined, 2)}\n`).pipe(
+        Effect.mapError(
+          (cause) => new InputError({ path: file, reason: cause.message }),
+        ),
+      ),
+    ),
+  );
+
+/** Write a review-only manifest as indented JSON atomically. */
+export const writeReviewManifest = (file: string, manifest: Reviews) =>
+  encodeReviewManifest(manifest).pipe(
     Effect.orDie,
     Effect.flatMap((encoded) =>
       writeFileAtomic(file, `${JSON.stringify(encoded, undefined, 2)}\n`).pipe(
@@ -139,6 +192,14 @@ export const runDirectory = (state: string, run: RunId) =>
 /** Where a run's manifest is written inside a state directory. */
 export const manifestPath = (state: string, run: RunId) =>
   path.join(runDirectory(state, run), "manifest.json");
+
+/** Where a blocked run's review-only manifest is written. */
+export const reviewsPath = (state: string, run: RunId) =>
+  path.join(runDirectory(state, run), "reviews.json");
+
+/** Where a run's transfer repository is written beside its manifest. */
+export const runTransferPath = (state: string, run: RunId) =>
+  path.join(runDirectory(state, run), "transfer.git");
 
 /** Where a run's incremental progress is written inside a state directory. */
 export const progressPath = (state: string, run: RunId) =>

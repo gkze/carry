@@ -20,7 +20,8 @@ import { RefTransaction } from "#src/transaction";
 import type { Guarantee, RefChange } from "#src/transaction";
 import { branchRef } from "@carry/domain/identifiers";
 import type { Sha } from "@carry/domain/identifiers";
-import type { StackManifest } from "@carry/domain/settlement";
+import { isReviewManifest } from "@carry/domain/settlement";
+import type { ReviewManifest, StackManifest } from "@carry/domain/settlement";
 import { commit as readCommit } from "@carry/git/history";
 
 import { deriveCandidate } from "./derive";
@@ -33,17 +34,18 @@ import {
   expiredBackups,
   plannedChanges,
   refTargets,
+  reviewRefTargets,
   transitionChanges,
 } from "./refs";
 
 export type { PromoteInput } from "./inputs";
-export { backupPrefix, backupRef, reviewRef } from "./refs";
+export { backupPrefix, backupRef, reviewBaseRef, reviewRef } from "./refs";
 
 export type Promotion =
-  | { readonly _tag: "AlreadyPromoted"; readonly candidate: Sha }
+  | { readonly _tag: "AlreadyPromoted"; readonly candidate?: Sha }
   | {
       readonly _tag: "Promoted";
-      readonly candidate: Sha;
+      readonly candidate?: Sha;
       readonly guarantee: Guarantee;
       readonly refs: readonly RefChange[];
     };
@@ -94,6 +96,42 @@ const recordTransition = (
       });
   });
 
+const promoteReviews = (
+  input: PromoteInput & {
+    readonly manifest: ReviewManifest;
+    readonly state: string;
+  },
+) =>
+  Effect.gen(function* () {
+    const { manifest } = input;
+    const { fetched, repository } = yield* readInputs(input);
+    if (fetched.published !== manifest.previous)
+      return yield* new ForkAdvanced({
+        ...(manifest.previous === undefined
+          ? {}
+          : { expected: manifest.previous }),
+        ...(fetched.published === undefined
+          ? {}
+          : { found: fetched.published }),
+      });
+    const transaction = yield* RefTransaction;
+    yield* deriveCandidate(repository, input.state, { ...input, fetched });
+    const targets = reviewRefTargets(manifest);
+    const current = yield* transaction.read(targets.map(({ ref }) => ref));
+    const refs = plannedChanges(targets, current);
+    if (refs.length === 0) {
+      const unchanged: Promotion = { _tag: "AlreadyPromoted" };
+      return unchanged;
+    }
+    yield* transaction.apply(refs);
+    const promoted: Promotion = {
+      _tag: "Promoted",
+      guarantee: transaction.guarantee,
+      refs,
+    };
+    return promoted;
+  });
+
 /**
  * Publish `manifest`. The published branch must be where the refresh found it
  * or already at the candidate; refs already at their target are left alone, so
@@ -103,6 +141,8 @@ const recordTransition = (
 export const promote = (input: PromoteInput & { readonly state: string }) =>
   Effect.gen(function* () {
     const { config, manifest } = input;
+    if (isReviewManifest(manifest))
+      return yield* promoteReviews({ ...input, manifest });
     const { fetched, repository } = yield* readInputs(input);
     const published = branchRef(config.fork.branch);
     yield* checkPublished(manifest, fetched.published);
@@ -135,9 +175,12 @@ export const promote = (input: PromoteInput & { readonly state: string }) =>
           `previous tip ${manifest.previous} is not verified ` +
           "by the remote",
       });
-    yield* deriveCandidate(repository, input.state, { ...input, fetched });
+    const proposalBases = yield* deriveCandidate(repository, input.state, {
+      ...input,
+      fetched,
+    });
     const backup = yield* replacement(repository, manifest.candidate, previous);
-    const targets = refTargets(input, backup);
+    const targets = refTargets({ config, manifest }, backup, proposalBases);
     const current = yield* transaction.read(targets.map(({ ref }) => ref));
     // Do not carry evidence from one publication into another.
     if (current.get(published) !== fetched.published)
