@@ -283,9 +283,10 @@ To open and update one pull request per review-gated adaptation (comparing
 `carry/review/<id>` against `carry/review-base/<id>` so the diff shows only the
 adapted patch commit), copy [`review-prs.yml`](examples/github/review-prs.yml)
 into `.github/workflows/` and call it after `promote`. Only that job needs
-`pull-requests: write`. To accept a review PR directly from GitHub by clicking
-**Approve**, also copy [`review-accept.yml`](examples/github/review-accept.yml)
-into `.github/workflows/`; it verifies the owner approval and reviewed commit
+`pull-requests: write`. To accept a review PR directly from GitHub by commenting
+`/carry accept` (or `/carry accept <sha>`), also copy
+[`review-accept.yml`](examples/github/review-accept.yml) into
+`.github/workflows/`; it verifies the owner comment, PR metadata, and review ref
 SHA before atomically advancing the patch branch with `CARRY_PUSH_TOKEN`,
 closing the PR, and dispatching a fresh Carry run.
 

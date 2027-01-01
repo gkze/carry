@@ -33,7 +33,7 @@ const WorkflowJob = Schema.Struct({
 const WorkflowDocument = Schema.Struct({
   jobs: Schema.Record(Schema.String, WorkflowJob),
   on: Schema.Struct({
-    pull_request_review: Schema.Struct({ types: Schema.Array(Schema.String) }),
+    issue_comment: Schema.Struct({ types: Schema.Array(Schema.String) }),
   }),
   permissions: Schema.Record(Schema.String, Schema.String),
 });
@@ -42,6 +42,7 @@ const FakeState = Schema.Struct({
   closed: Schema.Array(Schema.Number),
   comments: Schema.Array(Schema.String),
   dispatches: Schema.Array(Schema.String),
+  headSha: Schema.String,
   message: Schema.String,
   patchSha: Schema.String,
   reviewSha: Schema.String,
@@ -91,6 +92,19 @@ const save = (out) => {
 };
 if (method === "GET" && url === "repos/owner/repo") {
   save({ node_id: "R_kgDO123" });
+}
+if (method === "GET" && url === "repos/owner/repo/pulls/42") {
+  save({
+    base: { ref: "carry/review-base/alpha" },
+    body: "<!-- carry:review:alpha -->\\nReview proposal",
+    head: {
+      ref: "carry/review/alpha",
+      repo: { full_name: "owner/repo" },
+      sha: state.headSha,
+    },
+    state: "open",
+    user: { login: "github-actions[bot]" },
+  });
 }
 const reviewUrl = "repos/owner/repo/git/ref/heads/carry/review/alpha";
 if (method === "GET" && url === reviewUrl) {
@@ -157,7 +171,7 @@ const createHarness = async (steps: readonly WorkflowStep[]) => {
   const advanceScript = steps[2]?.run ?? "";
   const finishScript = steps[3]?.run ?? "";
 
-  const runAll = async (state: FakeState, commitId: string) => {
+  const runAll = async (state: FakeState, commentBody: string) => {
     await fs.writeFile(statePath, JSON.stringify(state));
     await fs.writeFile(outputPath, "");
     const baseEnv = {
@@ -173,11 +187,9 @@ const createHarness = async (steps: readonly WorkflowStep[]) => {
       cwd: temp,
       env: {
         ...baseEnv,
+        COMMENT_BODY: commentBody,
         GH_TOKEN: "read-token",
-        PR_BASE_REF: "carry/review-base/alpha",
-        PR_BODY: "<!-- carry:review:alpha -->\nReview proposal",
-        PR_HEAD_REF: "carry/review/alpha",
-        REVIEW_COMMIT_ID: commitId,
+        PR_NUMBER: "42",
       },
     });
     const out = parseOutputs(await fs.readFile(outputPath, "utf8"));
@@ -212,15 +224,16 @@ const createHarness = async (steps: readonly WorkflowStep[]) => {
   return { cleanup, runAll };
 };
 
-await test("review-accept gates on OWNER approval and scopes token", async () => {
+await test("review-accept gates on OWNER /carry accept comment and scopes token", async () => {
   const doc = await loadWorkflow();
   assert.deepEqual(doc.permissions, {});
-  assert.deepEqual(doc.on.pull_request_review.types, ["submitted"]);
+  assert.deepEqual(doc.on.issue_comment.types, ["created"]);
   const job = doc.jobs["accept"];
   assert.ok(job !== undefined);
-  assert.ok(job.if.includes("review.state == 'approved'"));
-  assert.ok(job.if.includes("review.author_association == 'OWNER'"));
-  assert.ok(job.if.includes("user.login == 'github-actions[bot]'"));
+  assert.ok(job.if.includes("issue.pull_request != null"));
+  assert.ok(job.if.includes("comment.author_association == 'OWNER'"));
+  assert.ok(job.if.includes("issue.user.login == 'github-actions[bot]'"));
+  assert.ok(job.if.includes("'/carry accept'"));
   assert.deepEqual(job.permissions, {
     actions: "write",
     contents: "read",
@@ -245,46 +258,39 @@ await test("review-accept advances patch branch and rejects races", async () => 
         closed: [],
         comments: [],
         dispatches: [],
+        headSha: approved,
         message: "feat: adapted alpha\n\nPatch-Id: alpha\n",
         patchSha: prior,
         reviewSha: approved,
       },
-      approved,
+      `/carry accept ${approved}`,
     );
     assert.equal(accepted.patchSha, approved);
     assert.deepEqual(accepted.closed, [42]);
     assert.deepEqual(accepted.dispatches, ["carry/control"]);
     assert.equal(accepted.comments.length, 1);
 
-    // Moved review branch (race with newer nightly) is rejected before push.
-    await assert.rejects(
-      harness.runAll(
-        {
-          closed: [],
-          comments: [],
-          dispatches: [],
-          message: "feat: adapted alpha\n\nPatch-Id: alpha\n",
-          patchSha: prior,
-          reviewSha: "c".repeat(40),
-        },
-        approved,
-      ),
-    );
-
-    // Missing Patch-Id trailer is rejected before push.
-    await assert.rejects(
-      harness.runAll(
-        {
-          closed: [],
-          comments: [],
-          dispatches: [],
-          message: "feat: no trailer\n",
-          patchSha: prior,
-          reviewSha: approved,
-        },
-        approved,
-      ),
-    );
+    for (const [overrides, comment] of [
+      [{ reviewSha: "c".repeat(40) }, "/carry accept"],
+      [{}, `/carry accept ${"d".repeat(40)}`],
+      [{ message: "feat: no trailer\n" }, "/carry accept"],
+    ] as const) {
+      await assert.rejects(
+        harness.runAll(
+          {
+            closed: [],
+            comments: [],
+            dispatches: [],
+            headSha: approved,
+            message: "feat: adapted alpha\n\nPatch-Id: alpha\n",
+            patchSha: prior,
+            reviewSha: approved,
+            ...overrides,
+          },
+          comment,
+        ),
+      );
+    }
   } finally {
     await harness.cleanup();
   }
